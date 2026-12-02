@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="mk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Брз квиз</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=Manrope:wght@500;700&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#140b2e;--text:#fff;--soft:#c9bfee;--gold:#ffd23f;--pink:#ff4d8d;--glass:#ffffff14;--line:#ffffff2e}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font:500 16px Manrope,system-ui,sans-serif;color:var(--text);text-align:center;padding:24px 16px;
+  background:radial-gradient(circle at 15% 10%,#7b2ff7aa,transparent 45%),radial-gradient(circle at 90% 85%,#ff4d8d77,transparent 45%),var(--ink) fixed}
+main{max-width:480px;margin:auto}
+h1{font:800 30px Unbounded,system-ui,sans-serif;margin:8px 0 20px;color:var(--gold);text-shadow:0 4px 0 var(--pink)}
+h2{font:600 20px/1.4 Unbounded,system-ui,sans-serif;text-wrap:balance}
+section{background:var(--glass);border:1px solid var(--line);border-radius:24px;padding:20px;animation:in .35s ease-out}
+@keyframes in{from{transform:translateY(12px)}}
+input,button{width:100%;font:700 16px Manrope,system-ui,sans-serif;padding:15px;margin:6px 0;border-radius:14px}
+input{background:#0006;color:var(--text);border:2px solid var(--line);text-align:center}
+button{border:0;cursor:pointer;background:var(--gold);color:var(--ink);box-shadow:0 5px 0 #b8860b;transition:transform .1s}
+button:active{transform:translateY(3px)}
+:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+#options{counter-reset:o}
+.opt{display:flex;align-items:center;gap:12px;text-align:left;color:#fff;margin:12px 0}
+.opt::before{counter-increment:o;content:counter(o);flex:none;width:30px;height:30px;border-radius:9px;background:#0004;display:grid;place-items:center}
+.opt:nth-child(1){background:#c62f55;box-shadow:0 5px 0 #801b35}
+.opt:nth-child(2){background:#2563c9;box-shadow:0 5px 0 #163d80}
+.opt:nth-child(3){background:#a55d00;box-shadow:0 5px 0 #6b3c00}
+.opt:nth-child(4){background:#7c3aed;box-shadow:0 5px 0 #4c1d95}
+.opt:disabled{opacity:.4}
+.opt.mine{opacity:1;outline:4px solid #fff}
+.opt.right{opacity:1;background:#12804a;box-shadow:0 0 24px #4ade80}
+.opt.right::after{content:"✓";margin-left:auto}
+.hidden{display:none}
+#code{font:800 44px Unbounded,system-ui,sans-serif;letter-spacing:6px;color:var(--gold)}
+#num{color:var(--soft);margin-top:0}
+#bar{height:10px;background:linear-gradient(90deg,var(--pink),var(--gold));border-radius:9px}
+ul,ol{padding:0;list-style-position:inside}
+li{text-align:left;padding:11px 14px;margin:8px 0;background:var(--glass);border-radius:12px;font-weight:700}
+#final li:first-child{background:var(--gold);color:var(--ink)}
+@media(prefers-reduced-motion:reduce){section{animation:none}}
+#secs{width:56px;height:56px;margin:0 auto 12px;border-radius:50%;border:4px solid var(--gold);display:grid;place-items:center;font:800 20px Unbounded,system-ui,sans-serif}
+.rules{color:var(--soft);line-height:1.9;margin-top:0}
+.opt.mine:not(.right).wrong{background:#a11d1d;animation:shake .4s}
+#info{font-weight:700;font-size:20px}
+#info.good{color:#4ade80}#info.bad{color:#ff8a8a}
+.confetti{position:fixed;top:-12px;width:9px;height:14px;pointer-events:none;animation:fall 2.8s linear forwards;opacity:0}
+@keyframes fall{0%{opacity:1}100%{opacity:1;transform:translateY(110vh) rotate(720deg)}}
+@keyframes shake{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+ol{list-style:none}
+</style>
+</head>
+<body>
+<main>
+<h1>⚡ Брз квиз</h1>
+<section id="home">
+  <p class="rules">🥇 Прв точен +10, потоа +8, +6, +5<br>💥 Погрешен −5</p>
+  <input id="name" maxlength="16" placeholder="Твоето име">
+  <input id="room" maxlength="4" inputmode="numeric" placeholder="Код на соба (празно = нова соба)">
+  <button id="join">Влези</button>
+  <p id="error"></p>
+</section>
+<section id="lobby" class="hidden">
+  <p>Код на соба:</p><div id="code"></div>
+  <ul id="players"></ul>
+  <button id="start" class="hidden">Почни ја играта</button>
+  <p id="wait">Чекаме домаќинот да почне…</p>
+</section>
+<section id="game" class="hidden">
+  <p id="num"></p><div id="secs"></div><div id="bar"></div>
+  <h2 id="text"></h2>
+  <div id="options"></div>
+  <p id="info"></p>
+  <ol id="score"></ol>
+</section>
+<section id="end" class="hidden">
+  <h2 id="winner"></h2>
+  <ol id="final"></ol>
+  <button id="again" class="hidden">Играј повторно</button>
+</section>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+const $ = id => document.getElementById(id);
+let isHost = false, tick;
+const medal = i => ['🥇','🥈','🥉'][i] || `${i + 1}.`;
+function countdown(ms) {
+  clearInterval(tick);
+  const end = Date.now() + ms;
+  const draw = () => $('secs').textContent = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+  draw(); tick = setInterval(draw, 200);
+}
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (let i = 0; i < 80; i++) {
+    const c = document.createElement('i');
+    c.className = 'confetti';
+    c.style.left = Math.random() * 98 + 'vw';
+    c.style.background = ['#ffd23f','#ff4d8d','#4ade80','#60a5fa'][i % 4];
+    c.style.animationDelay = Math.random() + 's';
+    document.body.append(c);
+    setTimeout(() => c.remove(), 4000);
+  }
+}
+const show = id => ['home','lobby','game','end'].forEach(s => $(s).classList.toggle('hidden', s !== id));
+const list = (el, items) => el.replaceChildren(...items.map(t => Object.assign(document.createElement('li'), { textContent: t })));
+const hostUI = () => ['start','again'].forEach(i => $(i).classList.toggle('hidden', !isHost));
+
+$('join').onclick = () => socket.emit('join', { name: $('name').value, code: $('room').value }, r => $('error').textContent = r.error || '');
+$('start').onclick = $('again').onclick = () => socket.emit('start');
+
+socket.on('lobby', d => {
+  isHost = d.host === socket.id;
+  $('code').textContent = d.code;
+  list($('players'), d.players);
+  $('wait').classList.toggle('hidden', isHost);
+  hostUI();
+  if ($('end').classList.contains('hidden')) show('lobby');
+});
+socket.on('host', () => { isHost = true; hostUI(); });
+socket.on('question', q => {
+  show('game');
+  $('num').textContent = `Прашање ${q.n}/${q.total} · ${q.cat}`;
+  $('text').textContent = q.text;
+  $('info').textContent = '';
+  $('info').className = '';
+  countdown(q.time);
+  list($('score'), []);
+  $('options').replaceChildren(...q.options.map((o, i) => {
+    const b = document.createElement('button');
+    b.className = 'opt';
+    b.textContent = o;
+    b.onclick = () => {
+      socket.emit('answer', i);
+      [...$('options').children].forEach(c => c.disabled = true);
+      b.classList.add('mine');
+    };
+    return b;
+  }));
+  $('bar').animate([{ width: '100%' }, { width: '0%' }], { duration: q.time, fill: 'forwards' });
+});
+socket.on('reveal', d => {
+  [...$('options').children].forEach((c, i) => { c.disabled = true; if (i === d.correct) c.classList.add('right'); else if (c.classList.contains('mine')) c.classList.add('wrong'); });
+  $('info').textContent = d.gain > 0 ? `🎉 Точно! +${d.gain}` : d.gain < 0 ? `💥 Погрешно! −${-d.gain}` : '⏰ Не одговори: 0';
+  $('info').className = d.gain > 0 ? 'good' : d.gain < 0 ? 'bad' : '';
+  clearInterval(tick);
+  list($('score'), d.board.map((p, i) => `${medal(i)} ${p.name}: ${p.score}`));
+});
+socket.on('end', b => {
+  show('end');
+  const top = b.filter(p => p.score === b[0].score).map(p => p.name);
+  $('winner').textContent = '🏆 ' + top.join(', ');
+  list($('final'), b.map((p, i) => `${medal(i)} ${p.name}: ${p.score}`));
+  confetti();
+  hostUI();
+});
+socket.on('disconnect', () => { alert('Врската се прекина. Влези повторно.'); location.reload(); });
+</script>
+</body>
+</html>
