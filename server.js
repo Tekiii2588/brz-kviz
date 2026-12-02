@@ -15,8 +15,8 @@ const COUNT = 10, MAX = 20;
 const rooms = new Map();
 
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const board = r => [...r.players.values()].map(p => ({ name: p.name, score: p.score })).sort((a, b) => b.score - a.score);
-const lobby = r => io.to(r.code).emit('lobby', { code: r.code, host: r.host, players: [...r.players.values()].map(p => p.name) });
+const board = r => [...r.players.values()].map(p => ({ name: p.name, av: p.av, score: p.score })).sort((a, b) => b.score - a.score);
+const lobby = r => io.to(r.code).emit('lobby', { code: r.code, host: r.host, players: [...r.players.values()].map(p => ({ name: p.name, av: p.av })) });
 
 function ask(r) {
   if (r.i >= r.qs.length) { r.state = 'lobby'; io.to(r.code).emit('end', board(r)); return; }
@@ -37,6 +37,7 @@ function reveal(r) {
   r.timer = setTimeout(() => ask(r), PAUSE);
 }
 
+const cleanAv = a => [8, 4, 6].map((n, i) => Number.isInteger(a?.[i]) && a[i] >= 0 && a[i] < n ? a[i] : 0);
 const allAnswered = r => [...r.players.values()].every(p => p.answer !== null);
 
 io.on('connection', socket => {
@@ -56,7 +57,7 @@ io.on('connection', socket => {
     if (r.state !== 'lobby') return reply({ error: 'Играта е во тек, почекај да заврши.' });
     if (r.players.size >= MAX) return reply({ error: 'Собата е полна.' });
     if ([...r.players.values()].some(p => p.name.toLowerCase() === name.toLowerCase())) return reply({ error: 'Тоа име е зафатено.' });
-    r.players.set(socket.id, { name, score: 0, answer: null, gain: 0 });
+    r.players.set(socket.id, { name, av: cleanAv(data.avatar), score: 0, answer: null, gain: 0 });
     room = r;
     socket.join(code);
     reply({ ok: true });
