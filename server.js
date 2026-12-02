@@ -11,11 +11,11 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const TIME = Number(process.env.QUESTION_MS) || 15000;
 const PAUSE = Number(process.env.PAUSE_MS) || 4000;
-const COUNT = 10, MAX = 20;
+const ROUNDS = [5, 10, 15, 20], SECONDS = [10, 15, 20, 30], MAX = 5;
 const rooms = new Map();
 
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const board = r => [...r.players.values()].map(p => ({ name: p.name, av: p.av, score: p.score })).sort((a, b) => b.score - a.score);
+const board = r => [...r.players.values()].map(p => ({ name: p.name, av: p.av, score: p.score, last: p.gain })).sort((a, b) => b.score - a.score);
 const lobby = r => io.to(r.code).emit('lobby', { code: r.code, host: r.host, players: [...r.players.values()].map(p => ({ name: p.name, av: p.av })) });
 
 function ask(r) {
@@ -24,8 +24,8 @@ function ask(r) {
   r.rank = 0;
   r.players.forEach(p => { p.answer = null; p.gain = 0; });
   const [text, options, , cat] = r.qs[r.i];
-  io.to(r.code).emit('question', { n: r.i + 1, total: r.qs.length, cat, text, options, time: TIME });
-  r.timer = setTimeout(() => reveal(r), TIME);
+  io.to(r.code).emit('question', { n: r.i + 1, total: r.qs.length, cat, text, options, time: r.time });
+  r.timer = setTimeout(() => reveal(r), r.time);
 }
 
 function reveal(r) {
@@ -55,7 +55,7 @@ io.on('connection', socket => {
     const r = rooms.get(code);
     if (!r) return reply({ error: 'Нема соба со тој код.' });
     if (r.state !== 'lobby') return reply({ error: 'Играта е во тек, почекај да заврши.' });
-    if (r.players.size >= MAX) return reply({ error: 'Собата е полна.' });
+    if (r.players.size >= MAX) return reply({ error: 'Собата е полна (најмногу 5 играчи).' });
     if ([...r.players.values()].some(p => p.name.toLowerCase() === name.toLowerCase())) return reply({ error: 'Тоа име е зафатено.' });
     r.players.set(socket.id, { name, av: cleanAv(data.avatar), score: 0, answer: null, gain: 0 });
     room = r;
@@ -64,9 +64,11 @@ io.on('connection', socket => {
     lobby(r);
   });
 
-  socket.on('start', () => {
+  socket.on('start', opts => {
     if (!room || room.host !== socket.id || room.state !== 'lobby') return;
-    room.qs = shuffle(ALL).slice(0, COUNT);
+    const rounds = ROUNDS.includes(opts?.rounds) ? opts.rounds : 10;
+    room.time = SECONDS.includes(opts?.secs) ? opts.secs * 1000 : TIME;
+    room.qs = shuffle(ALL).slice(0, rounds);
     room.i = 0;
     room.players.forEach(p => p.score = 0);
     ask(room);
