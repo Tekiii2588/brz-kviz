@@ -48,12 +48,22 @@ li{text-align:left;padding:11px 14px;margin:8px 0;background:var(--glass);border
 @keyframes fall{0%{opacity:1}100%{opacity:1;transform:translateY(110vh) rotate(720deg)}}
 @keyframes shake{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
 ol{list-style:none}
+#me svg{width:130px;height:130px;display:block;margin:0 auto 8px;filter:drop-shadow(0 6px 8px #0008)}
+.pick{display:flex;align-items:center;gap:8px}
+.pick span{flex:1}
+.pick button{width:48px;padding:8px;margin:4px 0;font-size:22px}
+li{display:flex;align-items:center;gap:10px}
+li svg{width:42px;height:42px;flex:none}
+#mute{position:fixed;top:8px;right:8px;width:44px;padding:8px;box-shadow:none;background:var(--glass);z-index:2}
 </style>
 </head>
 <body>
 <main>
+<button id="mute" type="button" aria-label="Звук">🔊</button>
 <h1>⚡ Брз квиз</h1>
 <section id="home">
+  <div id="me"></div>
+  <div id="maker"></div>
   <p class="rules">🥇 Прв точен +10, потоа +8, +6, +5<br>💥 Погрешен −5</p>
   <input id="name" maxlength="16" placeholder="Твоето име">
   <input id="room" maxlength="4" inputmode="numeric" placeholder="Код на соба (празно = нова соба)">
@@ -62,6 +72,8 @@ ol{list-style:none}
 </section>
 <section id="lobby" class="hidden">
   <p>Код на соба:</p><div id="code"></div>
+  <button id="invite" type="button">🔗 Покани пријатели</button>
+  <input id="link" class="hidden" readonly>
   <ul id="players"></ul>
   <button id="start" class="hidden">Почни ја играта</button>
   <p id="wait">Чекаме домаќинот да почне…</p>
@@ -81,8 +93,87 @@ ol{list-style:none}
 </main>
 <script src="/socket.io/socket.io.js"></script>
 <script>
+// ---- Креатор на лик ----
+const PARTS = [
+  { label: 'Животно', names: ['Маче','Куче','Мече','Панда','Зајче','Жапче','Лисиче','Прасе'] },
+  { label: 'Наочари', names: ['Без','Тркалезни','Сончеви','Ѕвезди'] },
+  { label: 'Капа', names: ['Без','Роденденска','Качкет','Круна','Цилиндар','Машничка'] }
+];
+function avatarSVG(av) {
+  const [a, g, h] = av;
+  const c = (x, y, r, f) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"/>`;
+  const e = (x, y, rx, ry, f) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${f}"/>`;
+  const p = (d, f) => `<path d="${d}" fill="${f}"/>`;
+  const pair = fn => fn(30) + fn(70);
+  const fur = ['#f6a95b','#c9945f','#9b6a45','#f7f7f7','#e9e2ee','#7fce62','#ee7b30','#ffaec0'][a];
+  const ears = [
+    p('M18 48 L20 14 L46 32Z', fur) + p('M82 48 L80 14 L54 32Z', fur),
+    pair(x => e(x < 50 ? 18 : 82, 52, 11, 24, '#8a5a35')),
+    pair(x => c(x - 5 + (x > 50) * 10, 30, 13, fur)),
+    pair(x => c(x - 5 + (x > 50) * 10, 30, 13, '#26222e')),
+    pair(x => e(x < 50 ? 36 : 64, 22, 9, 23, fur) + e(x < 50 ? 36 : 64, 23, 4, 16, '#ffaec0')),
+    pair(x => c(x + (x < 50 ? 3 : -3), 31, 14, fur)),
+    p('M16 52 L18 12 L48 32Z', fur) + p('M84 52 L82 12 L52 32Z', fur),
+    p('M20 44 L22 18 L44 31Z', '#f58aa2') + p('M80 44 L78 18 L56 31Z', '#f58aa2')
+  ][a];
+  let s = ears + e(50, 60, 34, 32, fur);
+  if (a === 3) s += e(37, 55, 9, 11, '#26222e') + e(63, 55, 9, 11, '#26222e');
+  if (a === 6) s += p('M18 64 Q34 64 50 78 Q66 64 82 64 Q74 92 50 92 Q26 92 18 64Z', '#fff');
+  s += pair(x => { const X = x < 50 ? 37 : 63; return c(X, 55, 6, '#fff') + c(X, 56, 4, '#1c1530') + c(X + 1.5, 54, 1.4, '#fff'); });
+  s += e(26, 69, 6, 3.5, '#ff6f9188') + e(74, 69, 6, 3.5, '#ff6f9188');
+  if (a === 7) s += e(50, 69, 12, 9, '#f58aa2') + c(46, 69, 2.2, '#a84a66') + c(54, 69, 2.2, '#a84a66');
+  else s += e(50, 66, 4.5, 3.2, '#3a2433');
+  s += `<path d="M42 ${a === 7 ? 81 : 74} q4 6 8 0 q4 6 8 0" fill="none" stroke="#3a2433" stroke-width="2" stroke-linecap="round"/>`;
+  const ring = f => `<g fill="${f}" stroke="#222" stroke-width="2.5"><circle cx="37" cy="55" r="10"/><circle cx="63" cy="55" r="10"/><path d="M47 54h6"/></g>`;
+  const star = x => p(`M${x} 43l3.5 8 9 .8-7 6 2 9-7.5-5-7.5 5 2-9-7-6 9-.8z`, '#ff4d8daa');
+  s += ['', ring('#9fe3ff33'), ring('#16121f'), star(37) + star(63)][g];
+  s += [
+    '',
+    p('M37 31 L50 1 L63 31Z', '#ff4d8d') + p('M42 20h16l2 5H40Z', '#ffd23f') + c(50, 3, 4, '#ffd23f'),
+    p('M24 34 Q50 2 76 34Z', '#2563c9') + p('M60 30 Q86 28 94 39 L66 37Z', '#163d80'),
+    p('M28 34 L26 9 L39 21 L50 5 L61 21 L74 9 L72 34Z', '#ffd23f') + c(50, 26, 3.5, '#c62f55'),
+    p('M34 4h32v28H34Z', '#1b1626') + p('M34 22h32v6H34Z', '#c62f55') + e(50, 32, 28, 4.5, '#1b1626'),
+    p('M68 30 L52 20 V40Z M68 30 L84 20 V40Z', '#ff4d8d') + c(68, 30, 5, '#ffd23f')
+  ][h];
+  return `<svg viewBox="0 0 100 100" aria-hidden="true">${s}</svg>`;
+}
 const socket = io();
 const $ = id => document.getElementById(id);
+let av = [0, 0, 0];
+try { const x = JSON.parse(localStorage.getItem('lik')); if (PARTS.every((p, i) => p.names[x?.[i]])) av = x; } catch {}
+function drawMe() {
+  $('me').innerHTML = avatarSVG(av);
+  PARTS.forEach((p, i) => $('part' + i).textContent = `${p.label}: ${p.names[av[i]]}`);
+  try { localStorage.setItem('lik', JSON.stringify(av)); } catch {}
+}
+PARTS.forEach((p, i) => {
+  const row = document.createElement('div');
+  row.className = 'pick';
+  const btn = (text, step) => Object.assign(document.createElement('button'), { type: 'button', textContent: text, ariaLabel: `${p.label} ${text}`,
+    onclick: () => { av[i] = (av[i] + step + p.names.length) % p.names.length; drawMe(); beep([500]); } });
+  row.append(btn('‹', -1), Object.assign(document.createElement('span'), { id: 'part' + i }), btn('›', 1));
+  $('maker').append(row);
+});
+// ---- Звуци ----
+let audio, muted = false;
+function beep(notes) {
+  if (muted) return;
+  try {
+    audio ||= new AudioContext();
+    audio.resume();
+    notes.forEach((f, i) => {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .12;
+      o.frequency.value = f;
+      g.gain.setValueAtTime(.12, t);
+      g.gain.exponentialRampToValueAtTime(.001, t + .15);
+      o.connect(g).connect(audio.destination);
+      o.start(t); o.stop(t + .16);
+    });
+  } catch {}
+}
+$('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? '🔇' : '🔊'; };
+drawMe();
+
 let isHost = false, tick;
 const medal = i => ['🥇','🥈','🥉'][i] || `${i + 1}.`;
 function countdown(ms) {
@@ -104,16 +195,27 @@ function confetti() {
   }
 }
 const show = id => ['home','lobby','game','end'].forEach(s => $(s).classList.toggle('hidden', s !== id));
-const list = (el, items) => el.replaceChildren(...items.map(t => Object.assign(document.createElement('li'), { textContent: t })));
+const list = (el, items) => el.replaceChildren(...items.map(([a, t]) => {
+  const li = document.createElement('li');
+  li.innerHTML = avatarSVG(a);
+  li.append(Object.assign(document.createElement('span'), { textContent: t }));
+  return li;
+}));
 const hostUI = () => ['start','again'].forEach(i => $(i).classList.toggle('hidden', !isHost));
 
-$('join').onclick = () => socket.emit('join', { name: $('name').value, code: $('room').value }, r => $('error').textContent = r.error || '');
+$('room').value = new URLSearchParams(location.search).get('soba') || '';
+$('invite').onclick = async () => {
+  const url = `${location.origin}${location.pathname}?soba=${$('code').textContent}`;
+  try { await navigator.clipboard.writeText(url); $('invite').textContent = '✅ Линкот е копиран'; }
+  catch { $('link').value = url; $('link').classList.remove('hidden'); $('link').select(); }
+};
+$('join').onclick = () => socket.emit('join', { name: $('name').value, code: $('room').value, avatar: av }, r => $('error').textContent = r.error || '');
 $('start').onclick = $('again').onclick = () => socket.emit('start');
 
 socket.on('lobby', d => {
   isHost = d.host === socket.id;
   $('code').textContent = d.code;
-  list($('players'), d.players);
+  list($('players'), d.players.map(p => [p.av, p.name]));
   $('wait').classList.toggle('hidden', isHost);
   hostUI();
   if ($('end').classList.contains('hidden')) show('lobby');
@@ -126,7 +228,7 @@ socket.on('question', q => {
   $('info').textContent = '';
   $('info').className = '';
   countdown(q.time);
-  list($('score'), []);
+  $('score').replaceChildren();
   $('options').replaceChildren(...q.options.map((o, i) => {
     const b = document.createElement('button');
     b.className = 'opt';
@@ -145,14 +247,16 @@ socket.on('reveal', d => {
   $('info').textContent = d.gain > 0 ? `🎉 Точно! +${d.gain}` : d.gain < 0 ? `💥 Погрешно! −${-d.gain}` : '⏰ Не одговори: 0';
   $('info').className = d.gain > 0 ? 'good' : d.gain < 0 ? 'bad' : '';
   clearInterval(tick);
-  list($('score'), d.board.map((p, i) => `${medal(i)} ${p.name}: ${p.score}`));
+  beep(d.gain > 0 ? [660, 990] : [220, 160]);
+  list($('score'), d.board.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.score}`]));
 });
 socket.on('end', b => {
   show('end');
   const top = b.filter(p => p.score === b[0].score).map(p => p.name);
   $('winner').textContent = '🏆 ' + top.join(', ');
-  list($('final'), b.map((p, i) => `${medal(i)} ${p.name}: ${p.score}`));
+  list($('final'), b.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.score}`]));
   confetti();
+  beep([523, 659, 784, 1047]);
   hostUI();
 });
 socket.on('disconnect', () => { alert('Врската се прекина. Влези повторно.'); location.reload(); });
