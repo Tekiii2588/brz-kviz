@@ -9,22 +9,24 @@ const server = http.createServer(app);
 const io = new Server(server);
 app.use(express.static(path.join(__dirname, 'public')));
 
+const GRACE = Number(process.env.GRACE_MS) || 60000;
 const TIME = Number(process.env.QUESTION_MS) || 15000;
 const PAUSE = Number(process.env.PAUSE_MS) || 4000;
-const ROUNDS = [5, 10, 15, 20], SECONDS = [10, 15, 20, 30], MAX = 5;
+const ROUNDS = [5, 10, 15, 20], SECONDS = [10, 15, 20, 30], MAX = 10;
 const rooms = new Map();
 
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const board = r => [...r.players.values()].map(p => ({ name: p.name, av: p.av, score: p.score, last: p.gain })).sort((a, b) => b.score - a.score);
-const lobby = r => io.to(r.code).emit('lobby', { code: r.code, host: r.host, players: [...r.players.values()].map(p => ({ name: p.name, av: p.av })) });
+const board = r => [...r.players.values()].map(p => ({ name: p.name, av: p.av, score: p.score, last: p.gain, streak: p.streak || 0 })).sort((a, b) => b.score - a.score);
+const lobby = r => io.to(r.code).emit('lobby', { code: r.code, host: r.host, max: r.max, players: [...r.players.values()].map(p => ({ name: p.name, av: p.av })) });
 
 function ask(r) {
   if (r.i >= r.qs.length) { r.state = 'lobby'; io.to(r.code).emit('end', board(r)); return; }
   r.state = 'question';
+  r.start = Date.now();
   r.rank = 0;
-  r.players.forEach(p => { p.answer = null; p.gain = 0; });
+  r.players.forEach(p => { p.answer = null; p.gain = 0; p.double = false; });
   const [text, options, , cat] = r.qs[r.i];
-  io.to(r.code).emit('question', { n: r.i + 1, total: r.qs.length, cat, text, options, time: r.time });
+  io.to(r.code).emit('question', { n: r.i + 1, total: r.qs.length, cat, text, options, time: r.time, gold: r.i === r.qs.length - 1 });
   r.timer = setTimeout(() => reveal(r), r.time);
 }
 
@@ -32,46 +34,128 @@ function reveal(r) {
   clearTimeout(r.timer);
   r.state = 'reveal';
   const correct = r.qs[r.i][2];
+  r.players.forEach(p => { if (p.answer === null) p.streak = 0; });
   r.players.forEach((p, id) => io.to(id).emit('reveal', { correct, gain: p.gain, board: board(r) }));
   r.i++;
   r.timer = setTimeout(() => ask(r), PAUSE);
 }
 
-const cleanAv = a => [8, 4, 6].map((n, i) => Number.isInteger(a?.[i]) && a[i] >= 0 && a[i] < n ? a[i] : 0);
-const allAnswered = r => [...r.players.values()].every(p => p.answer !== null);
+const cleanAv = a => [20, 12, 17].map((n, i) => Number.isInteger(a?.[i]) && a[i] >= 0 && a[i] < n ? a[i] : 0);
+const allAnswered = r => [...r.players.values()].every(p => p.off || p.answer !== null);
+
+const stats = () => {
+  const all = [...rooms.values()];
+  const active = list => list.reduce((n, r) => n + [...r.players.values()].filter(p => !p.off).length, 0);
+  return { open: io.engine.clientsCount, inRooms: active(all), playing: active(all.filter(r => r.state !== 'lobby')), rooms: all.length };
+};
+app.get('/stats', (req, res) => {
+  const s = stats();
+  res.type('html').send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="5"><title>Статистика</title>
+<body style="font:700 20px system-ui;background:#06251a;color:#fff;text-align:center;padding:20px">
+<h1>📊 Брз квиз во живо</h1>` + [['🟢 Отворени страници', s.open], ['👥 Играчи во соби', s.inRooms], ['🎮 Играат сега', s.playing], ['🚪 Соби', s.rooms]]
+    .map(([t, n]) => `<p style="background:#0d3d26;border-radius:16px;padding:16px;max-width:360px;margin:12px auto">${t}<br><span style="font-size:48px;color:#ffd23f">${n}</span></p>`).join('') + '<p>Се освежува на секои 5 секунди.</p>');
+});
+const online = () => io.emit('online', io.engine.clientsCount);
+
+function remove(r, id) {
+  const p = r.players.get(id);
+  if (!p) return;
+  clearTimeout(p.gone);
+  r.players.delete(id);
+  if (!r.players.size) { clearTimeout(r.timer); rooms.delete(r.code); return; }
+  if (r.host === id) r.host = [...r.players].find(([, x]) => !x.off)?.[0] || r.players.keys().next().value;
+  if (r.state === 'lobby') lobby(r);
+  else {
+    io.to(r.host).emit('host');
+    if (r.state === 'question' && allAnswered(r)) reveal(r);
+  }
+}
+
+// враќање на играч по прекината врска
+function resume(socket, r, token) {
+  const found = [...r.players].find(([, p]) => p.token === token);
+  if (!found) return null;
+  const [old, p] = found;
+  clearTimeout(p.gone);
+  p.off = false;
+  r.players.delete(old);
+  r.players.set(socket.id, p);
+  if (r.host === old) r.host = socket.id;
+  return p;
+}
 
 io.on('connection', socket => {
   let room = null;
+  online();
 
   socket.on('join', (data, reply) => {
     if (typeof reply !== 'function' || room) return;
     const name = String(data?.name || '').trim().slice(0, 16);
     let code = String(data?.code || '').trim();
     if (!name) return reply({ error: 'Внеси име.' });
+    const token = String(data.token || '').slice(0, 40);
+    const old = rooms.get(code);
+    const back = old && token && resume(socket, old, token);
+    if (back) {
+      room = old;
+      socket.join(code);
+      reply({ ok: true, code, used: back.used || {} });
+      if (old.state === 'lobby') return lobby(old);
+      if (old.host === socket.id) socket.emit('host');
+      if (old.state === 'question') {
+        const [text, options, , cat] = old.qs[old.i];
+        socket.emit('question', { n: old.i + 1, total: old.qs.length, cat, text, options, time: Math.max(0, old.time - (Date.now() - old.start)), gold: old.i === old.qs.length - 1, resume: true, answered: back.answer !== null });
+      }
+      return;
+    }
     if (!code) {
       do code = String(Math.floor(1000 + Math.random() * 9000)); while (rooms.has(code));
-      rooms.set(code, { code, host: socket.id, players: new Map(), state: 'lobby' });
+      rooms.set(code, { code, host: socket.id, players: new Map(), state: 'lobby', max: MAX });
     }
     const r = rooms.get(code);
     if (!r) return reply({ error: 'Нема соба со тој код.' });
     if (r.state !== 'lobby') return reply({ error: 'Играта е во тек, почекај да заврши.' });
-    if (r.players.size >= MAX) return reply({ error: 'Собата е полна (најмногу 5 играчи).' });
+    if (r.players.size >= r.max) return reply({ error: 'Собата е полна.' });
     if ([...r.players.values()].some(p => p.name.toLowerCase() === name.toLowerCase())) return reply({ error: 'Тоа име е зафатено.' });
-    r.players.set(socket.id, { name, av: cleanAv(data.avatar), score: 0, answer: null, gain: 0 });
+    r.players.set(socket.id, { name, token, streak: 0, used: {}, av: cleanAv(data.avatar), score: 0, answer: null, gain: 0 });
     room = r;
     socket.join(code);
-    reply({ ok: true });
+    reply({ ok: true, code: r.code });
     lobby(r);
+  });
+
+  socket.on('max', n => {
+    if (!room || room.host !== socket.id || !Number.isInteger(n)) return;
+    room.max = Math.min(MAX, Math.max(n, room.players.size, 1));
+    lobby(room);
   });
 
   socket.on('start', opts => {
     if (!room || room.host !== socket.id || room.state !== 'lobby') return;
     const rounds = ROUNDS.includes(opts?.rounds) ? opts.rounds : 10;
     room.time = SECONDS.includes(opts?.secs) ? opts.secs * 1000 : TIME;
-    room.qs = shuffle(ALL).slice(0, rounds);
+    const pool = ALL.filter(q => q[3] === opts?.cat);
+    room.qs = shuffle(pool.length ? pool : ALL).slice(0, rounds);
     room.i = 0;
-    room.players.forEach(p => p.score = 0);
+    room.players.forEach(p => { p.score = 0; p.streak = 0; p.used = {}; });
     ask(room);
+  });
+
+  socket.on('react', i => {
+    const p = room?.players.get(socket.id);
+    if (!p || ![0, 1, 2, 3, 4].includes(i) || Date.now() - (p.reacted || 0) < 800) return;
+    p.reacted = Date.now();
+    io.to(room.code).emit('react', { name: p.name, i });
+  });
+
+  socket.on('power', (type, reply) => {
+    if (!room || room.state !== 'question' || !['half', 'double'].includes(type) || typeof reply !== 'function') return;
+    const p = room.players.get(socket.id);
+    if (!p || p.answer !== null || p.used[type]) return;
+    p.used[type] = true;
+    if (type === 'double') { p.double = true; return reply([]); }
+    const correct = room.qs[room.i][2];
+    reply(shuffle([0, 1, 2, 3].filter(i => i !== correct)).slice(0, 2));
   });
 
   socket.on('answer', choice => {
@@ -81,21 +165,28 @@ io.on('connection', socket => {
     p.answer = choice;
     if (choice === room.qs[room.i][2]) {
       p.gain = [10, 8, 6][room.rank++] || 5;
-    } else p.gain = -5;
+      if (++p.streak >= 3) p.gain += 3;
+    } else { p.gain = -5; p.streak = 0; }
+    if (p.double) p.gain *= 2;
+    if (room.i === room.qs.length - 1) p.gain *= 2;
     p.score += p.gain;
     if (allAnswered(room)) reveal(room);
   });
 
-  socket.on('disconnect', () => {
+  socket.on('leave', () => {
     if (!room) return;
-    room.players.delete(socket.id);
-    if (!room.players.size) { clearTimeout(room.timer); rooms.delete(room.code); return; }
-    if (room.host === socket.id) room.host = room.players.keys().next().value;
-    if (room.state === 'lobby') lobby(room);
-    else {
-      io.to(room.host).emit('host');
-      if (room.state === 'question' && allAnswered(room)) reveal(room);
-    }
+    socket.leave(room.code);
+    remove(room, socket.id);
+    room = null;
+  });
+
+  socket.on('disconnect', () => {
+    online();
+    const r = room, p = r?.players.get(socket.id);
+    if (!p) return;
+    p.off = true;
+    p.gone = setTimeout(() => remove(r, socket.id), GRACE);
+    if (r.state === 'question' && allAnswered(r) && [...r.players.values()].some(x => !x.off)) reveal(r);
   });
 });
 
