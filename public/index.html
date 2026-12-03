@@ -68,6 +68,32 @@ li span{flex:1;min-width:0;overflow-wrap:anywhere}
 .mark{font-size:13px;white-space:nowrap}.mark.good{color:#8dff9e}.mark.bad{color:#fff;background:#c0262d;padding:5px 9px;border-radius:9px}
 li.missed{outline:2px solid #ff6b6b}li.missed svg{animation:shake .4s 3}
 @media(prefers-reduced-motion:reduce){#flies i,li.missed svg{animation:none}}
+#powers{display:flex;gap:10px;margin-top:14px}
+#powers button{display:flex;flex-direction:column;gap:2px;padding:10px 6px}
+#powers small{font-size:11px}
+button:disabled{opacity:.35;cursor:default}
+.opt.right:disabled{opacity:1}
+#podium{display:flex;align-items:flex-end;justify-content:center;gap:8px;margin-bottom:12px}
+.place{flex:1;min-width:0;animation:rise .8s cubic-bezier(.2,1.4,.4,1) backwards;overflow-wrap:anywhere;font-weight:700}
+.place svg{width:80%;max-width:100px;display:block;margin:auto}
+.place div{border-radius:14px 14px 0 0;font-size:30px;display:grid;place-items:center;margin-top:6px}
+.p0{order:0;animation-delay:.5s}.p0 div{height:120px;background:#d9a514}
+.p1 div{height:85px;background:#9aa7b0}.p1{animation-delay:.25s}
+.p2 div{height:60px;background:#b0703c}
+@keyframes rise{from{opacity:0;transform:translateY(60px)}}
+#maxbox p{margin:6px 0;font-weight:700}
+#max{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:8px}
+#max button{margin:0;padding:10px 0;background:var(--glass);color:var(--text);box-shadow:none;border:2px solid var(--line)}
+#max button.on{background:var(--gold);color:var(--ink);border-color:var(--gold)}
+#reacts{display:flex;gap:6px;margin-top:10px}#reacts.hidden{display:none}
+#reacts button{padding:8px 0;background:var(--glass);box-shadow:none;font-size:24px}
+.float{position:fixed;bottom:80px;z-index:5;pointer-events:none;background:#000a;padding:8px 14px;border-radius:30px;font-weight:700;animation:up 2.2s ease-out forwards}
+@keyframes up{to{transform:translateY(-320px);opacity:0}}
+#game.gold{border:3px solid var(--gold);box-shadow:0 0 30px #ffd23f88}
+#net{background:#c0262d;border-radius:12px;padding:10px;font-weight:700}
+#online{margin-top:0;color:var(--soft)}
+#leave{background:var(--glass);color:var(--text);box-shadow:none;margin-top:14px;font-size:14px}
+#leave.hidden,#net.hidden{display:none}
 </style>
 </head>
 <body>
@@ -76,10 +102,13 @@ li.missed{outline:2px solid #ff6b6b}li.missed svg{animation:shake .4s 3}
 <div id="flies" aria-hidden="true"></div>
 <div class="leaves left" aria-hidden="true"></div><div class="leaves right" aria-hidden="true"></div>
 <h1>⚡ Брз квиз</h1>
+<p id="net" class="hidden">📡 Врската прекина, се поврзувам повторно…</p>
 <section id="home">
+  <p id="online"></p>
   <div id="me"></div>
   <div id="maker"></div>
-  <p class="rules">🥇 Прв точен +10, потоа +8, +6, +5<br>💥 Погрешен −5</p>
+  <button id="dice" type="button">🎲 Случаен лик</button>
+  <p class="rules">🥇 Прв точен +10, потоа +8, +6, +5<br>💥 Погрешен −5<br>🔥 3 точни по ред: +3 бонус<br>🍌 🥥 Секоја моќ еднаш по игра<br>🌟 Последна рунда: x2</p>
   <input id="name" maxlength="16" placeholder="Твоето име">
   <input id="room" maxlength="4" inputmode="numeric" placeholder="Код на соба (празно = нова соба)">
   <button id="join">Влези</button>
@@ -92,6 +121,8 @@ li.missed{outline:2px solid #ff6b6b}li.missed svg{animation:shake .4s 3}
   <p id="count"></p>
   <ul id="players"></ul>
   <div id="settings" class="hidden">
+    <div id="maxbox"><p>👥 Колку играчи во собата?</p><div id="max"></div></div>
+    <label>📚 Тема <select id="cat"><option value="">Сите</option></select></label>
     <label>🔁 Рунди <select id="rounds"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
     <label>⏱️ Секунди по прашање <select id="time"><option>10</option><option selected>15</option><option>20</option><option>30</option></select></label>
   </div>
@@ -102,22 +133,29 @@ li.missed{outline:2px solid #ff6b6b}li.missed svg{animation:shake .4s 3}
   <p id="num"></p><div id="secs"></div><div id="bar"></div>
   <h2 id="text"></h2>
   <div id="options"></div>
+  <div id="powers">
+    <button id="half" type="button">🍌 50:50<small>тргни 2 погрешни</small></button>
+    <button id="double" type="button">🥥 Дупло<small>x2 добивка или загуба</small></button>
+  </div>
   <p id="info"></p>
   <ol id="score"></ol>
 </section>
 <section id="end" class="hidden">
   <h2 id="winner"></h2>
+  <div id="podium"></div>
   <ol id="final"></ol>
   <button id="again" class="hidden">Играј повторно</button>
 </section>
+  <div id="reacts" class="hidden"></div>
+  <button id="leave" type="button" class="hidden">🚪 Излези од собата</button>
 </main>
 <script src="/socket.io/socket.io.js"></script>
 <script>
 // ---- Креатор на лик ----
 const PARTS = [
-  { label: 'Животно', names: ['Маче','Куче','Мече','Панда','Зајче','Жапче','Лисиче','Прасе'] },
-  { label: 'Наочари', names: ['Без','Тркалезни','Сончеви','Ѕвезди'] },
-  { label: 'Капа', names: ['Без','Роденденска','Качкет','Круна','Цилиндар','Машничка'] }
+  { label: 'Животно', names: ['Маче','Куче','Мече','Панда','Зајче','Жапче','Лисиче','Прасе','Лавче','Тигарче','Мајмунче','Пингвинче','Коала','Пиле','Слонче','Глувче','Кравче','Волче','Еднорог','Бувче'] },
+  { label: 'Наочари', names: ['Без','Тркалезни','Сончеви','Ѕвезди','Срца','Квадратни','Монокл','Скијачки','Авиатор','3Д','Пиратски превез','Цветни'] },
+  { label: 'Капа', names: ['Без','Роденденска','Качкет','Круна','Цилиндар','Машничка','Каубојска','Готвачка','Цвет','Слушалки','Волшебничка','Новогодишна','Пиратска','Дипломска','Зимска','Кацига','Антени'] }
 ];
 function avatarSVG(av) {
   const [a, g, h] = av;
@@ -125,7 +163,7 @@ function avatarSVG(av) {
   const e = (x, y, rx, ry, f) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${f}"/>`;
   const p = (d, f) => `<path d="${d}" fill="${f}"/>`;
   const pair = fn => fn(30) + fn(70);
-  const fur = ['#f6a95b','#c9945f','#9b6a45','#f7f7f7','#e9e2ee','#7fce62','#ee7b30','#ffaec0'][a];
+  const fur = ['#f6a95b','#c9945f','#9b6a45','#f7f7f7','#e9e2ee','#7fce62','#ee7b30','#ffaec0','#ffc94d','#ff9d2e','#8a5a3b','#2b3550','#a7afbd','#ffe45c','#9fb4c7','#b9b3bd','#f5f1ea','#7d8591','#fbeaff','#a9764a'][a];
   const ears = [
     p('M18 48 L20 14 L46 32Z', fur) + p('M82 48 L80 14 L54 32Z', fur),
     pair(x => e(x < 50 ? 18 : 82, 52, 11, 24, '#8a5a35')),
@@ -134,26 +172,67 @@ function avatarSVG(av) {
     pair(x => e(x < 50 ? 36 : 64, 22, 9, 23, fur) + e(x < 50 ? 36 : 64, 23, 4, 16, '#ffaec0')),
     pair(x => c(x + (x < 50 ? 3 : -3), 31, 14, fur)),
     p('M16 52 L18 12 L48 32Z', fur) + p('M84 52 L82 12 L52 32Z', fur),
-    p('M20 44 L22 18 L44 31Z', '#f58aa2') + p('M80 44 L78 18 L56 31Z', '#f58aa2')
+    p('M20 44 L22 18 L44 31Z', '#f58aa2') + p('M80 44 L78 18 L56 31Z', '#f58aa2'),
+    [...Array(14)].map((_, k) => c(50 + 36 * Math.cos(k * .449), 60 + 34 * Math.sin(k * .449), 12, '#c8691f')).join(''),
+    pair(x => c(x < 50 ? 24 : 76, 33, 12, fur) + c(x < 50 ? 24 : 76, 33, 5, '#3a2433')),
+    pair(x => c(x < 50 ? 16 : 84, 55, 13, fur) + c(x < 50 ? 16 : 84, 55, 7, '#f1c9a0')),
+    '',
+    pair(x => c(x < 50 ? 18 : 82, 40, 17, fur) + c(x < 50 ? 18 : 82, 40, 10, '#f3dbe4')),
+    p('M44 30 Q40 12 52 18 Q54 6 60 28Z', '#ffc21f'),
+    pair(x => e(x < 50 ? 14 : 86, 52, 17, 24, fur) + e(x < 50 ? 14 : 86, 52, 9, 15, '#e7b9c4')),
+    pair(x => c(x < 50 ? 22 : 78, 31, 18, fur) + c(x < 50 ? 22 : 78, 31, 11, '#ffaec0')),
+    pair(x => e(x < 50 ? 17 : 83, 43, 15, 8, '#3a2f35')) + p('M32 34Q22 14 38 22ZM68 34Q78 14 62 22Z', '#d8b26a'),
+    p('M17 56 L15 10 L46 31Z', fur) + p('M83 56 L85 10 L54 31Z', fur) + p('M22 40 L21 19 L37 30ZM78 40 L79 19 L63 30Z', '#e9e2ee'),
+    pair(x => c(x < 50 ? 25 : 75, 34, 11, fur)) + p('M44 31L50 1L56 31Z', '#ffd23f') + c(33, 31, 9, '#ff8fc7') + c(66, 31, 9, '#8fd0ff'),
+    p('M18 50L17 16L42 31ZM82 50L83 16L58 31Z', '#7a5030')
   ][a];
   let s = ears + e(50, 60, 34, 32, fur);
   if (a === 3) s += e(37, 55, 9, 11, '#26222e') + e(63, 55, 9, 11, '#26222e');
   if (a === 6) s += p('M18 64 Q34 64 50 78 Q66 64 82 64 Q74 92 50 92 Q26 92 18 64Z', '#fff');
+  if (a === 9) s += p('M44 29h12l-6 14ZM17 55l16 5-16 4ZM83 55l-16 5 16 4Z', '#4a2a17');
+  if (a === 10) s += c(38, 56, 14, '#f1c9a0') + c(62, 56, 14, '#f1c9a0') + e(50, 73, 23, 16, '#f1c9a0');
+  if (a === 11) s += c(38, 57, 15, '#fff') + c(62, 57, 15, '#fff') + e(50, 74, 22, 15, '#fff');
+  if (a === 16) s += e(30, 45, 12, 10, '#3a2f35') + e(50, 73, 21, 13, '#f7b6bf');
+  if (a === 17) s += e(50, 73, 20, 16, '#eef0f3');
+  if (a === 19) s += c(37, 55, 14, '#f1d9b5') + c(63, 55, 14, '#f1d9b5');
   s += pair(x => { const X = x < 50 ? 37 : 63; return c(X, 55, 6, '#fff') + c(X, 56, 4, '#1c1530') + c(X + 1.5, 54, 1.4, '#fff'); });
   s += e(26, 69, 6, 3.5, '#ff6f9188') + e(74, 69, 6, 3.5, '#ff6f9188');
-  if (a === 7) s += e(50, 69, 12, 9, '#f58aa2') + c(46, 69, 2.2, '#a84a66') + c(54, 69, 2.2, '#a84a66');
+  const beak = a === 11 || a === 13 || a === 19;
+  if (beak) s += p('M40 66 L50 62 L60 66 L50 78Z', '#ff8c1a');
+  else if (a === 12) s += e(50, 66, 7, 10, '#3a2433');
+  else if (a === 7) s += e(50, 69, 12, 9, '#f58aa2') + c(46, 69, 2.2, '#a84a66') + c(54, 69, 2.2, '#a84a66');
+  else if (a === 14) s += `<path d="M50 62Q50 90 64 86" fill="none" stroke="#8299ad" stroke-width="11" stroke-linecap="round"/>`;
   else s += e(50, 66, 4.5, 3.2, '#3a2433');
-  s += `<path d="M42 ${a === 7 ? 81 : 74} q4 6 8 0 q4 6 8 0" fill="none" stroke="#3a2433" stroke-width="2" stroke-linecap="round"/>`;
+  if (!beak && a !== 14) s += `<path d="M42 ${a === 7 || a === 12 ? 81 : 74} q4 6 8 0 q4 6 8 0" fill="none" stroke="#3a2433" stroke-width="2" stroke-linecap="round"/>`;
   const ring = f => `<g fill="${f}" stroke="#222" stroke-width="2.5"><circle cx="37" cy="55" r="10"/><circle cx="63" cy="55" r="10"/><path d="M47 54h6"/></g>`;
   const star = x => p(`M${x} 43l3.5 8 9 .8-7 6 2 9-7.5-5-7.5 5 2-9-7-6 9-.8z`, '#ff4d8daa');
-  s += ['', ring('#9fe3ff33'), ring('#16121f'), star(37) + star(63)][g];
+  s += ['', ring('#9fe3ff33'), ring('#16121f'), star(37) + star(63),
+    [37, 63].map(x => p(`M${x} 66C${x-18} 53 ${x-7} 40 ${x} 50C${x+7} 40 ${x+18} 53 ${x} 66Z`, '#e8294fbb')).join(''),
+    '<g fill="#9fe3ff33" stroke="#c62f55" stroke-width="3"><path d="M27 47h20v16H27zM53 47h20v16H53zM47 53h6"/></g>',
+    '<g fill="#fff3" stroke="#d9a514" stroke-width="3"><circle cx="63" cy="55" r="11"/><path d="M72 62Q80 76 72 90" fill="none" stroke-width="1.5"/></g>',
+    '<rect x="21" y="43" width="58" height="24" rx="11" fill="#35d0ffaa" stroke="#ff7a1a" stroke-width="5"/>',
+    '<g fill="#3b4a3acc" stroke="#d9a514" stroke-width="2"><path d="M25 48h23q0 20-13 18T25 48ZM52 48h23q0 16-10 18T52 48Z"/><path d="M47 50h6"/></g>',
+    '<path d="M24 46h52v19H24z" fill="#fff"/><path d="M28 50h18v11H28z" fill="#e8294fcc"/><path d="M54 50h18v11H54z" fill="#21b8e8cc"/>',
+    '<path d="M18 38L82 66" stroke="#111" stroke-width="3"/>' + e(63, 56, 11, 10, '#111'),
+    [37, 63].map(x => [0, 1, 2, 3, 4, 5].map(k => c(x + 9 * Math.cos(k * 1.047), 55 + 9 * Math.sin(k * 1.047), 4, '#ff6fa5')).join('') + c(x, 55, 6, '#9fe3ff88')).join('')][g];
   s += [
     '',
     p('M37 31 L50 1 L63 31Z', '#ff4d8d') + p('M42 20h16l2 5H40Z', '#ffd23f') + c(50, 3, 4, '#ffd23f'),
     p('M24 34 Q50 2 76 34Z', '#2563c9') + p('M60 30 Q86 28 94 39 L66 37Z', '#163d80'),
     p('M28 34 L26 9 L39 21 L50 5 L61 21 L74 9 L72 34Z', '#ffd23f') + c(50, 26, 3.5, '#c62f55'),
     p('M34 4h32v28H34Z', '#1b1626') + p('M34 22h32v6H34Z', '#c62f55') + e(50, 32, 28, 4.5, '#1b1626'),
-    p('M68 30 L52 20 V40Z M68 30 L84 20 V40Z', '#ff4d8d') + c(68, 30, 5, '#ffd23f')
+    p('M68 30 L52 20 V40Z M68 30 L84 20 V40Z', '#ff4d8d') + c(68, 30, 5, '#ffd23f'),
+    e(50, 31, 40, 7, '#8a5428') + p('M32 31Q30 4 44 9Q50 13 56 9Q70 4 68 31Z', '#a8672f') + p('M32 25h36v5H32Z', '#4a2a0e'),
+    c(37, 15, 12, '#fff') + c(63, 15, 12, '#fff') + c(50, 11, 14, '#fff') + p('M32 15h36v19H32Z', '#fff'),
+    [0, 1, 2, 3, 4].map(k => c(70 + 10 * Math.cos(k * 1.256), 30 + 10 * Math.sin(k * 1.256), 7, '#ff6fa5')).join('') + c(70, 30, 6, '#ffd23f'),
+    '<path d="M15 58C12 14 88 14 85 58" fill="none" stroke="#e8294f" stroke-width="6"/>' + e(15, 60, 8, 13, '#1b1626') + e(85, 60, 8, 13, '#1b1626'),
+    p('M28 34L55 0L72 34Z', '#5b2fb8') + e(50, 34, 32, 5, '#41208a') + c(50, 22, 3, '#ffd23f') + c(58, 13, 2, '#ffd23f'),
+    p('M28 33Q40 -2 78 14L66 33Z', '#d62f3a') + c(79, 15, 7, '#fff') + e(48, 33, 25, 6, '#fff'),
+    p('M18 34Q22 22 32 22Q50 -4 68 22Q78 22 82 34Z', '#1b1626') + c(50, 20, 6, '#fff') + p('M41 29l18-5M41 24l18 5', '#fff'),
+    p('M50 8L86 21L50 34L14 21Z', '#1b1626') + p('M34 27v8h32v-8L50 34Z', '#2c2540') + p('M80 22h3v22h-3Z', '#ffd23f'),
+    p('M25 35Q27 6 50 7Q73 6 75 35Z', '#2f8fd0') + p('M24 28h52v9H24Z', '#eef4fa') + c(50, 7, 7, '#eef4fa'),
+    p('M23 38Q22 8 50 8Q78 8 77 38Z', '#f2b705') + p('M18 34h64v6H18Z', '#c99400') + p('M45 9h10v26H45Z', '#ffd84a'),
+    '<path d="M40 32L30 8M60 32L70 8" stroke="#2b2b3a" stroke-width="3"/>' + c(30, 8, 7, '#6ee75a') + c(70, 8, 7, '#6ee75a')
   ][h];
   return `<svg viewBox="0 0 100 100" aria-hidden="true">${s}</svg>`;
 }
@@ -221,7 +300,7 @@ function confetti() {
     setTimeout(() => c.remove(), 4000);
   }
 }
-const show = id => ['home','lobby','game','end'].forEach(s => $(s).classList.toggle('hidden', s !== id));
+const show = id => { $('reacts').classList.toggle('hidden', id === 'home'); ['home','lobby','game','end'].forEach(s => $(s).classList.toggle('hidden', s !== id)); };
 const list = (el, items) => el.replaceChildren(...items.map(([a, t, mark]) => {
   const li = document.createElement('li');
   li.innerHTML = avatarSVG(a);
@@ -240,32 +319,81 @@ $('invite').onclick = async () => {
   try { await navigator.clipboard.writeText(url); $('invite').textContent = '✅ Линкот е копиран'; }
   catch { $('link').value = url; $('link').classList.remove('hidden'); $('link').select(); }
 };
-$('join').onclick = () => socket.emit('join', { name: $('name').value, code: $('room').value, avatar: av }, r => $('error').textContent = r.error || '');
-$('start').onclick = $('again').onclick = () => socket.emit('start', { rounds: Number($('rounds').value), secs: Number($('time').value) });
+let used = {};
+function powers(locked) { ['half', 'double'].forEach(t => { $(t).disabled = locked || !!used[t]; }); }
+['half', 'double'].forEach(type => $(type).onclick = () => {
+  used[type] = true;
+  $(type).disabled = true;
+  beep([440, 880]);
+  socket.emit('power', type, hide => {
+    hide.forEach(i => { const o = $('options').children[i]; o.disabled = true; o.style.visibility = 'hidden'; });
+    if (type === 'double') { $('info').textContent = '🥥 Дупло е активно!'; }
+  });
+});
+for (let n = 1; n <= 10; n++) $('max').append(Object.assign(document.createElement('button'), { type: 'button', textContent: n, onclick: () => socket.emit('max', n) }));
+['Македонија','Географија','Историја','Наука','Спорт','Култура','Математика','Животни','Технологија','Храна','Филм и музика','Општо знаење'].forEach(c => $('cat').add(new Option(c, c)));
+$('dice').onclick = () => { av = PARTS.map(p => Math.floor(Math.random() * p.names.length)); drawMe(); beep([500, 800]); };
+const EMOJI = ['😂','😮','😎','😭','🔥'];
+EMOJI.forEach((e, i) => $('reacts').append(Object.assign(document.createElement('button'), { type: 'button', textContent: e, onclick: () => socket.emit('react', i) })));
+const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
+let me = null;
+try { me = JSON.parse(sessionStorage.getItem('igrac')); } catch {}
+function remember(v) {
+  me = v;
+  try { v ? sessionStorage.setItem('igrac', JSON.stringify(v)) : sessionStorage.removeItem('igrac'); } catch {}
+  $('leave').classList.toggle('hidden', !v);
+}
+function enter(data) {
+  socket.emit('join', data, r => {
+    $('error').textContent = r.error || '';
+    $('net').classList.add('hidden');
+    if (r.error) { remember(null); show('home'); return; }
+    used = r.used || used;
+    remember({ ...data, code: r.code });
+  });
+}
+$('join').onclick = () => enter({ name: $('name').value, code: $('room').value, avatar: av, token });
+$('leave').onclick = () => { socket.emit('leave'); remember(null); location.reload(); };
+socket.on('connect', () => { if (me) enter(me); });
+socket.on('online', n => $('online').textContent = `🟢 Онлајн сега: ${n}`);
+$('start').onclick = $('again').onclick = () => socket.emit('start', { rounds: Number($('rounds').value), secs: Number($('time').value), cat: $('cat').value });
 
 socket.on('lobby', d => {
   isHost = d.host === socket.id;
   $('code').textContent = d.code;
-  $('count').textContent = `Играчи: ${d.players.length}/5`;
+  $('count').textContent = `Играчи: ${d.players.length}/${d.max || 10}`;
+  [...$('max').children].forEach((b, i) => { b.classList.toggle('on', i + 1 === (d.max || 10)); b.disabled = i + 1 < d.players.length; });
   list($('players'), d.players.map(p => [p.av, p.name]));
   $('wait').classList.toggle('hidden', isHost);
   hostUI();
   if ($('end').classList.contains('hidden')) show('lobby');
 });
 socket.on('host', () => { isHost = true; hostUI(); });
+socket.on('react', d => {
+  const el = Object.assign(document.createElement('div'), { className: 'float', textContent: `${EMOJI[d.i]} ${d.name}` });
+  el.style.left = 5 + Math.random() * 55 + '%';
+  document.body.append(el);
+  setTimeout(() => el.remove(), 2200);
+});
 socket.on('question', q => {
   show('game');
   $('num').textContent = `Прашање ${q.n}/${q.total} · ${q.cat}`;
+  if (q.gold) { $('num').textContent += ' · 🌟 ЗЛАТНА РУНДА x2'; beep([523, 784, 1047]); }
+  $('game').classList.toggle('gold', !!q.gold);
   $('text').textContent = q.text;
   $('info').textContent = '';
   $('info').className = '';
+  if (q.n === 1 && !q.resume) used = {};
+  powers(!!q.answered);
   countdown(q.time);
+  if (q.answered) setTimeout(() => [...$('options').children].forEach(c => c.disabled = true));
   $('score').replaceChildren();
   $('options').replaceChildren(...q.options.map((o, i) => {
     const b = document.createElement('button');
     b.className = 'opt';
     b.textContent = o;
     b.onclick = () => {
+      powers(true);
       socket.emit('answer', i);
       [...$('options').children].forEach(c => c.disabled = true);
       b.classList.add('mine');
@@ -278,9 +406,10 @@ socket.on('reveal', d => {
   [...$('options').children].forEach((c, i) => { c.disabled = true; if (i === d.correct) c.classList.add('right'); else if (c.classList.contains('mine')) c.classList.add('wrong'); });
   $('info').textContent = d.gain > 0 ? `🎉 Точно! +${d.gain}` : d.gain < 0 ? `💥 Погрешно! −${-d.gain}` : '⏰ Не одговори: 0';
   $('info').className = d.gain > 0 ? 'good' : d.gain < 0 ? 'bad' : '';
+  powers(true);
   clearInterval(tick);
   beep(d.gain > 0 ? [660, 990] : [220, 160]);
-  list($('score'), d.board.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.score}`, p.last < 0 ? ['bad', '❌ Погреши'] : p.last > 0 ? ['good', `✅ +${p.last}`] : ['', '⏰ Не одговори']]));
+  list($('score'), d.board.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.score}${p.streak >= 2 ? ' 🔥' + p.streak : ''}`, p.last < 0 ? ['bad', '❌ Погреши'] : p.last > 0 ? ['good', `✅ +${p.last}`] : ['', '⏰ Не одговори']]));
 });
 socket.on('end', b => {
   show('end');
@@ -288,10 +417,17 @@ socket.on('end', b => {
   $('winner').textContent = '🏆 ' + top.join(', ');
   list($('final'), b.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.score}`]));
   confetti();
+  $('podium').replaceChildren(...[1, 0, 2].filter(i => b[i]).map(i => {
+    const d = document.createElement('div');
+    d.className = 'place p' + i;
+    d.innerHTML = avatarSVG(b[i].av);
+    d.append(Object.assign(document.createElement('span'), { textContent: b[i].name }), Object.assign(document.createElement('div'), { textContent: medal(i) }));
+    return d;
+  }));
   beep([523, 659, 784, 1047]);
   hostUI();
 });
-socket.on('disconnect', () => { alert('Врската се прекина. Влези повторно.'); location.reload(); });
+socket.on('disconnect', () => $('net').classList.remove('hidden'));
 </script>
 </body>
 </html>
