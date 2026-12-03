@@ -114,6 +114,15 @@ button:hover:not(:disabled){filter:brightness(1.1)}
 .rules{font-size:13px;border-block:1px solid var(--line);padding:10px 0}
 #final li:first-child{color:#fff}
 #game.gold{border-color:#eab308;box-shadow:none}
+summary{cursor:pointer;padding:12px;border:1px solid var(--line);border-radius:10px;font-weight:700;margin:6px 0}
+#teams{width:24px;height:24px;margin:0}
+#swap.hidden{display:none}
+.totals{font-weight:800}.totals:empty{display:none}
+.mark.t0,.mark.t1{color:#fff;padding:5px 9px;border-radius:8px;background:#9f3550}.mark.t1{background:#2c5aa0}
+#help{position:fixed;top:8px;left:8px;z-index:3;text-align:left}
+#help summary{list-style:none;width:44px;height:44px;margin:0;padding:0;display:grid;place-items:center;background:var(--glass);font-size:20px}
+#help summary::-webkit-details-marker{display:none}
+#help .rules{width:min(300px,calc(100vw - 16px));margin:6px 0;padding:14px;background:var(--glass);border:1px solid var(--line);border-radius:10px;color:var(--text);box-shadow:0 10px 30px #000a}
 </style>
 </head>
 <body>
@@ -121,6 +130,7 @@ button:hover:not(:disabled){filter:brightness(1.1)}
 <button id="mute" type="button" aria-label="Звук">🔊</button>
 <div id="flies" aria-hidden="true"></div>
 <div class="leaves left" aria-hidden="true"></div><div class="leaves right" aria-hidden="true"></div>
+<details id="help"><summary aria-label="Правила и бодови" title="Правила и бодови">⚙️</summary><p class="rules">🥇 Прв точен +10, потоа +8, +6, +5<br>💥 Погрешен −5<br>🔥 3 точни по ред: +3 бонус<br>🍌 🥥 Секоја моќ еднаш по игра<br>🌟 Последна рунда: x2<br>👥 Тимски режим: победува тимот со повисок просек</p></details>
 <h1>⚡ Брз квиз</h1>
 <p id="net" class="hidden">📡 Врската прекина, се поврзувам повторно…</p>
 <section id="home">
@@ -128,7 +138,7 @@ button:hover:not(:disabled){filter:brightness(1.1)}
   <div id="me"></div>
   <div id="maker"></div>
   <button id="dice" type="button">🎲 Случаен лик</button>
-  <p class="rules">🥇 Прв точен +10, потоа +8, +6, +5<br>💥 Погрешен −5<br>🔥 3 точни по ред: +3 бонус<br>🍌 🥥 Секоја моќ еднаш по игра<br>🌟 Последна рунда: x2</p>
+  
   <input id="name" maxlength="16" placeholder="Твоето име">
   <input id="room" maxlength="4" inputmode="numeric" placeholder="Код на соба (празно = нова соба)">
   <button id="join">Влези</button>
@@ -140,7 +150,9 @@ button:hover:not(:disabled){filter:brightness(1.1)}
   <input id="link" class="hidden" readonly>
   <p id="count"></p>
   <ul id="players"></ul>
+  <button id="swap" type="button" class="hidden">🔁 Смени тим</button>
   <div id="settings" class="hidden">
+    <label>🤝 Тимски режим <input id="teams" type="checkbox"></label>
     <div id="maxbox"><p>👥 Колку играчи во собата?</p><div id="max"></div></div>
     <label>📚 Тема <select id="cat"><option value="">Сите</option></select></label>
     <label>🔁 Рунди <select id="rounds"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
@@ -158,10 +170,12 @@ button:hover:not(:disabled){filter:brightness(1.1)}
     <button id="double" type="button">🥥 Дупло<small>x2 добивка или загуба</small></button>
   </div>
   <p id="info"></p>
+  <p class="totals"></p>
   <ol id="score"></ol>
 </section>
 <section id="end" class="hidden">
   <h2 id="winner"></h2>
+  <p class="totals"></p>
   <div id="podium"></div>
   <ol id="final"></ol>
   <button id="again" class="hidden">Играј повторно</button>
@@ -372,6 +386,17 @@ function enter(data) {
     remember({ ...data, code: r.code });
   });
 }
+const TEAMS = ['🔴 Црвени', '🔵 Сини'];
+$('teams').onchange = () => socket.emit('mode', $('teams').checked);
+$('swap').onclick = () => socket.emit('team');
+function totals(b) {
+  const t = [0, 1].map(i => { const m = b.filter(p => p.team === i); return m.length ? Math.round(m.reduce((s, p) => s + p.score, 0) / m.length * 10) / 10 : null; });
+  const on = b.some(p => p.team === 0 || p.team === 1);
+  document.querySelectorAll('.totals').forEach(e => e.textContent = on ? t.map((v, i) => `${TEAMS[i]}: ${v ?? '–'}`).join('  |  ') : '');
+  if (!on) return null;
+  if (t[0] === null || t[1] === null) return TEAMS[t[0] === null ? 1 : 0];
+  return t[0] === t[1] ? 'Нерешено' : TEAMS[t[0] > t[1] ? 0 : 1];
+}
 $('join').onclick = () => enter({ name: $('name').value, code: $('room').value, avatar: av, token });
 $('leave').onclick = () => { socket.emit('leave'); remember(null); location.reload(); };
 socket.on('connect', () => { if (me) enter(me); });
@@ -383,7 +408,9 @@ socket.on('lobby', d => {
   $('code').textContent = d.code;
   $('count').textContent = `Играчи: ${d.players.length}/${d.max || 10}`;
   [...$('max').children].forEach((b, i) => { b.classList.toggle('on', i + 1 === (d.max || 10)); b.disabled = i + 1 < d.players.length; });
-  list($('players'), d.players.map(p => [p.av, p.name]));
+  list($('players'), d.players.map(p => [p.av, p.name, d.teams ? ['t' + p.team, TEAMS[p.team]] : null]));
+  $('teams').checked = !!d.teams;
+  $('swap').classList.toggle('hidden', !d.teams);
   $('wait').classList.toggle('hidden', isHost);
   hostUI();
   if ($('end').classList.contains('hidden')) show('lobby');
@@ -408,6 +435,7 @@ socket.on('question', q => {
   countdown(q.time);
   if (q.answered) setTimeout(() => [...$('options').children].forEach(c => c.disabled = true));
   $('score').replaceChildren();
+  document.querySelectorAll('.totals').forEach(e => e.textContent = '');
   $('options').replaceChildren(...q.options.map((o, i) => {
     const b = document.createElement('button');
     b.className = 'opt';
@@ -429,12 +457,14 @@ socket.on('reveal', d => {
   powers(true);
   clearInterval(tick);
   beep(d.gain > 0 ? [660, 990] : [220, 160]);
+  totals(d.board);
   list($('score'), d.board.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.score}${p.streak >= 2 ? ' 🔥' + p.streak : ''}`, p.last < 0 ? ['bad', '❌ Погреши'] : p.last > 0 ? ['good', `✅ +${p.last}`] : ['', '⏰ Не одговори']]));
 });
 socket.on('end', b => {
   show('end');
   const top = b.filter(p => p.score === b[0].score).map(p => p.name);
-  $('winner').textContent = '🏆 ' + top.join(', ');
+  const best = totals(b);
+  $('winner').textContent = '🏆 ' + (best || top.join(', '));
   list($('final'), b.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.score}`]));
   confetti();
   $('podium').replaceChildren(...[1, 0, 2].filter(i => b[i]).map(i => {
