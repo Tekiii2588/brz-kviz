@@ -94,6 +94,26 @@ button:disabled{opacity:.35;cursor:default}
 #online{margin-top:0;color:var(--soft)}
 #leave{background:var(--glass);color:var(--text);box-shadow:none;margin-top:14px;font-size:14px}
 #leave.hidden,#net.hidden{display:none}
+/* професионален изглед */
+:root{--ink:#0f172a;--text:#f1f5f9;--soft:#94a3b8;--gold:#6366f1;--pink:#22d3ee;--glass:#1e293b;--line:#334155}
+body{background:radial-gradient(ellipse at 50% -10%,#1e293b,#0b1120 70%) fixed #0b1120}
+.leaves,#flies{display:none}
+h1{border:0;background:none;box-shadow:none;text-shadow:none;color:var(--text);font:800 24px Manrope,system-ui,sans-serif;letter-spacing:-.5px;padding:0}
+h2{font-family:Manrope,system-ui,sans-serif;font-weight:700}
+section{border-radius:16px;box-shadow:0 20px 50px #0006}
+input,select{background:#0f172a;border:1px solid var(--line);border-radius:10px}
+button,.opt:nth-child(n){border-radius:10px;box-shadow:none}
+button{color:#fff}
+button:active{transform:scale(.98)}
+button:hover:not(:disabled){filter:brightness(1.1)}
+#dice,#invite,#leave,.pick button{background:transparent;border:1px solid var(--line);color:var(--text)}
+#max button.on{color:#fff}
+.opt:nth-child(1){background:#9f3550}.opt:nth-child(2){background:#2c5aa0}.opt:nth-child(3){background:#8a6420}.opt:nth-child(4){background:#5b4a9e}
+.opt.right:nth-child(n){background:#15803d}.opt.mine.wrong:nth-child(n):not(.right){background:#b91c1c}
+#code,#secs{font-family:Manrope,system-ui,sans-serif;color:var(--text)}
+.rules{font-size:13px;border-block:1px solid var(--line);padding:10px 0}
+#final li:first-child{color:#fff}
+#game.gold{border-color:#eab308;box-shadow:none}
 </style>
 </head>
 <body>
