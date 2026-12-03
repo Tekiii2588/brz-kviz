@@ -16,8 +16,8 @@ const ROUNDS = [5, 10, 15, 20], SECONDS = [10, 15, 20, 30], MAX = 10;
 const rooms = new Map();
 
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const board = r => [...r.players.values()].map(p => ({ name: p.name, av: p.av, score: p.score, last: p.gain, streak: p.streak || 0 })).sort((a, b) => b.score - a.score);
-const lobby = r => io.to(r.code).emit('lobby', { code: r.code, host: r.host, max: r.max, players: [...r.players.values()].map(p => ({ name: p.name, av: p.av })) });
+const board = r => [...r.players.values()].map(p => ({ name: p.name, av: p.av, score: p.score, last: p.gain, streak: p.streak || 0, team: r.teams ? p.team : null })).sort((a, b) => b.score - a.score);
+const lobby = r => io.to(r.code).emit('lobby', { code: r.code, host: r.host, max: r.max, teams: !!r.teams, players: [...r.players.values()].map(p => ({ name: p.name, av: p.av, team: p.team })) });
 
 function ask(r) {
   if (r.i >= r.qs.length) { r.state = 'lobby'; io.to(r.code).emit('end', board(r)); return; }
@@ -117,7 +117,8 @@ io.on('connection', socket => {
     if (r.state !== 'lobby') return reply({ error: 'Играта е во тек, почекај да заврши.' });
     if (r.players.size >= r.max) return reply({ error: 'Собата е полна.' });
     if ([...r.players.values()].some(p => p.name.toLowerCase() === name.toLowerCase())) return reply({ error: 'Тоа име е зафатено.' });
-    r.players.set(socket.id, { name, token, streak: 0, used: {}, av: cleanAv(data.avatar), score: 0, answer: null, gain: 0 });
+    const team = [...r.players.values()].filter(p => p.team === 0).length * 2 > r.players.size ? 1 : 0;
+    r.players.set(socket.id, { name, token, team, streak: 0, used: {}, av: cleanAv(data.avatar), score: 0, answer: null, gain: 0 });
     room = r;
     socket.join(code);
     reply({ ok: true, code: r.code });
@@ -139,6 +140,18 @@ io.on('connection', socket => {
     room.i = 0;
     room.players.forEach(p => { p.score = 0; p.streak = 0; p.used = {}; });
     ask(room);
+  });
+
+  socket.on('mode', on => {
+    if (!room || room.host !== socket.id || room.state !== 'lobby') return;
+    room.teams = !!on;
+    lobby(room);
+  });
+  socket.on('team', () => {
+    const p = room?.players.get(socket.id);
+    if (!p || room.state !== 'lobby') return;
+    p.team = 1 - p.team;
+    lobby(room);
   });
 
   socket.on('react', i => {
