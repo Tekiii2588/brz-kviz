@@ -15,12 +15,47 @@ const PAUSE = Number(process.env.PAUSE_MS) || 4000;
 const ROUNDS = [5, 10, 15, 20], SECONDS = [10, 15, 20, 30], MAX = 10;
 const rooms = new Map();
 
-const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const board = r => [...r.players.values()].map(p => ({ out: !!(r.elim && p.out), name: p.name, av: p.av, score: p.score, last: p.gain, streak: p.streak || 0, team: r.teams ? p.team : null })).sort((a, b) => a.out - b.out || b.score - a.score);
+const shuffle = (a, rnd = Math.random) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const board = r => [...r.players.values()].map(p => ({ out: !!(r.elim && p.out), name: p.name, av: p.av, score: p.score, last: p.gain, streak: p.streak || 0, team: r.teams ? p.team : null, badges: p.badges || [] })).sort((a, b) => a.out - b.out || b.score - a.score);
 const lobby = r => io.to(r.code).emit('lobby', { code: r.code, host: r.host, max: r.max, teams: !!r.teams, elim: !!r.elim, players: [...r.players.values()].map(p => ({ name: p.name, av: p.av, team: p.team })) });
 
+// дневен предизвик: датумот е „семе“, па сите добиваат исти прашања
+function seeded() {
+  let h = [...new Date().toLocaleDateString('sv', { timeZone: 'Europe/Skopje' })].reduce((n, c) => Math.imul(n, 31) + c.charCodeAt(0) | 0, 7);
+  return () => (h = Math.imul(h ^ (h >>> 15), 2246822519) + 1013904223 | 0, (h >>> 0) / 4294967296);
+}
+
+// значки на крајот од играта
+function award(list) {
+  list.forEach(p => p.badges = []);
+  const best = (f, label) => { const top = Math.max(...list.map(f)); if (top > -Infinity) list.filter(p => f(p) === top).forEach(p => p.badges.push(label)); };
+  if (list.length > 1) {
+    best(p => p.right ? -p.ms / p.right : -Infinity, '⚡ Најбрз');
+    best(p => p.top >= 3 ? p.top : -Infinity, '🔥 Серијаш');
+  }
+  const half = [...list].sort((a, b) => b.score - a.score).slice(0, Math.floor(list.length / 2));
+  list.forEach(p => {
+    if (p.asked >= 3 && p.right === p.asked) p.badges.push('🎯 Непогрешлив');
+    if (list.length > 2 && p.low && half.includes(p)) p.badges.push('🚀 Враќање од дното');
+  });
+}
+
+function answer(r, p, choice) {
+  p.answer = choice;
+  if (choice === r.qs[r.i][2]) {
+    p.gain = [10, 8, 6][r.rank++] || 5;
+    if (++p.streak >= 3) p.gain += 3;
+    p.right++; p.ms += Date.now() - r.start; p.top = Math.max(p.top, p.streak);
+  } else { p.gain = -5; p.streak = 0; }
+  if (p.double) p.gain *= 2;
+  if (!r.elim && r.i === r.qs.length - 1) p.gain *= 2;
+  p.score += p.gain;
+  if (allAnswered(r)) reveal(r);
+}
+const fresh = p => Object.assign(p, { score: 0, streak: 0, used: {}, out: false, right: 0, asked: 0, ms: 0, top: 0, low: false, badges: [] });
+
 function ask(r) {
-  if (r.i >= r.qs.length) { r.state = 'lobby'; io.to(r.code).emit('end', board(r)); return; }
+  if (r.i >= r.qs.length) { award([...r.players.values()]); r.state = 'lobby'; io.to(r.code).emit('end', board(r)); return; }
   r.state = 'question';
   r.start = Date.now();
   r.rank = 0;
@@ -28,13 +63,22 @@ function ask(r) {
   const [text, options, , cat, pic] = r.qs[r.i];
   io.to(r.code).emit('question', { n: r.i + 1, total: r.qs.length, cat, text, options, pic, time: r.time, gold: !r.elim && r.i === r.qs.length - 1 });
   r.timer = setTimeout(() => reveal(r), r.time);
+  const start = r.start, correct = r.qs[r.i][2];
+  r.players.forEach(p => p.bot && setTimeout(() => {
+    if (!rooms.has(r.code) || r.state !== 'question' || r.start !== start || p.out) return;
+    answer(r, p, Math.random() < .6 ? correct : shuffle([0, 1, 2, 3].filter(i => i !== correct))[0]);
+  }, 2000 + Math.random() * (r.time * .6)));
 }
 
 function reveal(r) {
   clearTimeout(r.timer);
   r.state = 'reveal';
   const correct = r.qs[r.i][2];
-  r.players.forEach(p => { if (p.answer === null) p.streak = 0; });
+  r.players.forEach(p => { if (p.answer === null) p.streak = 0; if (!(r.elim && p.out)) p.asked++; });
+  if (!r.elim && r.i === Math.floor(r.qs.length / 2) - 1) {
+    const min = Math.min(...[...r.players.values()].map(p => p.score));
+    r.players.forEach(p => p.low = p.score === min);
+  }
   let over = false;
   if (r.elim) {
     const alive = [...r.players.values()].filter(p => !p.out);
@@ -58,7 +102,7 @@ const parse = t => String(t || '').slice(0, 20000).split('\n')
 
 const stats = () => {
   const all = [...rooms.values()];
-  const active = list => list.reduce((n, r) => n + [...r.players.values()].filter(p => !p.off).length, 0);
+  const active = list => list.reduce((n, r) => n + [...r.players.values()].filter(p => !p.off && !p.bot).length, 0);
   return { open: io.engine.clientsCount, inRooms: active(all), playing: active(all.filter(r => r.state !== 'lobby')), rooms: all.length };
 };
 app.get('/stats', (req, res) => {
@@ -75,8 +119,8 @@ function remove(r, id) {
   if (!p) return;
   clearTimeout(p.gone);
   r.players.delete(id);
-  if (!r.players.size) { clearTimeout(r.timer); rooms.delete(r.code); return; }
-  if (r.host === id) r.host = [...r.players].find(([, x]) => !x.off)?.[0] || r.players.keys().next().value;
+  if (![...r.players.values()].some(x => !x.bot)) { clearTimeout(r.timer); rooms.delete(r.code); return; }
+  if (r.host === id) r.host = [...r.players].find(([, x]) => !x.off && !x.bot)?.[0] || [...r.players].find(([, x]) => !x.bot)[0];
   if (r.state === 'lobby') lobby(r);
   else {
     io.to(r.host).emit('host');
@@ -128,10 +172,12 @@ io.on('connection', socket => {
     const r = rooms.get(code);
     if (!r) return reply({ error: 'Нема соба со тој код.' });
     if (r.state !== 'lobby') return reply({ error: 'Играта е во тек, почекај да заврши.' });
+    const bot = [...r.players].find(([, p]) => p.bot);
+    if (r.players.size >= r.max && bot) r.players.delete(bot[0]); // вистински играч го заменува ботот
     if (r.players.size >= r.max) return reply({ error: 'Собата е полна.' });
     if ([...r.players.values()].some(p => p.name.toLowerCase() === name.toLowerCase())) return reply({ error: 'Тоа име е зафатено.' });
     const team = [...r.players.values()].filter(p => p.team === 0).length * 2 > r.players.size ? 1 : 0;
-    r.players.set(socket.id, { name, token, team, streak: 0, used: {}, av: cleanAv(data.avatar), score: 0, answer: null, gain: 0 });
+    r.players.set(socket.id, fresh({ name, token, team, av: cleanAv(data.avatar), answer: null, gain: 0 }));
     room = r;
     socket.join(code);
     reply({ ok: true, code: r.code });
@@ -144,18 +190,27 @@ io.on('connection', socket => {
     lobby(room);
   });
 
+  socket.on('bot', () => {
+    if (!room || room.host !== socket.id || room.state !== 'lobby' || room.players.size >= room.max) return;
+    const name = ['🤖 Марко', '🤖 Ана', '🤖 Иво', '🤖 Лена', '🤖 Боби'].find(n => ![...room.players.values()].some(p => p.name === n));
+    if (!name) return;
+    room.players.set(`bot:${room.code}:${name}`, fresh({ name, bot: true, av: cleanAv([0, 1, 2].map(() => Math.floor(Math.random() * 12))), team: room.players.size % 2, answer: null, gain: 0 }));
+    lobby(room);
+  });
+
   socket.on('start', opts => {
     if (!room || room.host !== socket.id || room.state !== 'lobby') return;
     const rounds = ROUNDS.includes(opts?.rounds) ? opts.rounds : 10;
     room.time = SECONDS.includes(opts?.secs) ? opts.secs * 1000 : TIME;
     let pool = opts?.cat === 'my' ? parse(opts.custom) : ALL.filter(q => q[3] === opts?.cat);
+    const day = opts?.cat === 'day';
     if (!pool.length) {
       if (opts?.cat === 'my') return socket.emit('oops', 'Нема ниту едно исправно прашање во твојот квиз.');
       pool = ALL;
     }
-    room.qs = shuffle(pool).slice(0, room.elim ? pool.length : rounds);
+    room.qs = shuffle(pool, day ? seeded() : Math.random).slice(0, room.elim ? pool.length : day ? 10 : rounds);
     room.i = 0;
-    room.players.forEach(p => { p.score = 0; p.streak = 0; p.used = {}; p.out = false; });
+    room.players.forEach(fresh);
     ask(room);
   });
 
@@ -192,15 +247,7 @@ io.on('connection', socket => {
     if (!room || room.state !== 'question' || ![0, 1, 2, 3].includes(choice)) return;
     const p = room.players.get(socket.id);
     if (!p || p.answer !== null || (room.elim && p.out)) return;
-    p.answer = choice;
-    if (choice === room.qs[room.i][2]) {
-      p.gain = [10, 8, 6][room.rank++] || 5;
-      if (++p.streak >= 3) p.gain += 3;
-    } else { p.gain = -5; p.streak = 0; }
-    if (p.double) p.gain *= 2;
-    if (!room.elim && room.i === room.qs.length - 1) p.gain *= 2;
-    p.score += p.gain;
-    if (allAnswered(room)) reveal(room);
+    answer(room, p, choice);
   });
 
   socket.on('leave', () => {
@@ -216,7 +263,7 @@ io.on('connection', socket => {
     if (!p) return;
     p.off = true;
     p.gone = setTimeout(() => remove(r, socket.id), GRACE);
-    if (r.state === 'question' && allAnswered(r) && [...r.players.values()].some(x => !x.off)) reveal(r);
+    if (r.state === 'question' && allAnswered(r) && [...r.players.values()].some(x => !x.off && !x.bot)) reveal(r);
   });
 });
 
