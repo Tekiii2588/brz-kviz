@@ -129,6 +129,17 @@ textarea.hidden{display:none}
 #gamemode{background:transparent;border:1px solid #e11d48;color:var(--text)}
 body.elim .noelim,body.elim #double{display:none!important}
 #pic svg{width:150px;max-width:100%}#pic .flag{width:240px;border-radius:8px;border:2px solid var(--line)}
+#qr:not(:empty){background:#fff;padding:10px;border-radius:12px;width:max-content;margin:10px auto}
+#qr img,#qr canvas{display:block;margin:auto}
+#qr canvas+img{display:block}
+#final li{flex-wrap:wrap}
+#final .mark.badge{flex-basis:100%;margin:0;font-size:13px;color:inherit;background:none;text-align:left}
+#cat{min-width:0;max-width:65%}
+#review{text-align:left;margin:12px 0}
+#review summary{cursor:pointer;font-weight:700;text-align:center}
+#review p{border-top:1px solid var(--line);padding-top:10px}
+#review b{display:block}
+#review .flag{display:block;width:90px;margin-bottom:6px}
 </style>
 </head>
 <body>
@@ -156,8 +167,10 @@ body.elim .noelim,body.elim #double{display:none!important}
   <p>Код на соба:</p><div id="code"></div>
   <button id="invite" type="button">🔗 Покани пријатели</button>
   <input id="link" class="hidden" readonly>
+  <div id="qr"></div>
   <p id="count"></p>
   <ul id="players"></ul>
+  <button id="bot" type="button" class="hidden">🤖 Додади бот</button>
   <button id="swap" type="button" class="hidden">🔁 Смени тим</button>
   <div id="settings" class="hidden">
     <label class="noelim">🤝 Тимски режим <input id="teams" type="checkbox"></label>
@@ -189,12 +202,14 @@ body.elim .noelim,body.elim #double{display:none!important}
   <p class="totals"></p>
   <div id="podium"></div>
   <ol id="final"></ol>
+  <details id="review"><summary></summary><div></div></details>
   <button id="again" class="hidden">Играј повторно</button>
 </section>
   <div id="reacts" class="hidden"></div>
   <button id="leave" type="button" class="hidden">🚪 Излези од собата</button>
 </main>
 <script src="/socket.io/socket.io.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 // ---- Креатор на лик ----
 const PARTS = [
@@ -356,7 +371,7 @@ const list = (el, items) => el.replaceChildren(...items.map(([a, t, mark]) => {
   }
   return li;
 }));
-const hostUI = () => ['start','again','settings'].forEach(i => $(i).classList.toggle('hidden', !isHost));
+const hostUI = () => ['start','again','settings','bot'].forEach(i => $(i).classList.toggle('hidden', !isHost));
 
 $('room').value = new URLSearchParams(location.search).get('soba') || '';
 $('invite').onclick = async () => {
@@ -378,6 +393,9 @@ function powers(locked) { ['half', 'double'].forEach(t => { $(t).disabled = lock
 for (let n = 1; n <= 10; n++) $('max').append(Object.assign(document.createElement('button'), { type: 'button', textContent: n, onclick: () => socket.emit('max', n) }));
 ['Македонија','Географија','Историја','Наука','Спорт','Култура','Математика','Животни','Технологија','Храна','Филм и музика','Општо знаење','Слики'].forEach(c => $('cat').add(new Option(c, c)));
 $('cat').add(new Option('✍️ Мој квиз', 'my'));
+$('cat').add(new Option('📅 Дневен предизвик', 'day'), 1);
+$('bot').onclick = () => socket.emit('bot');
+let qrCode, current, wrong = [];
 $('cat').onchange = () => $('custom').classList.toggle('hidden', $('cat').value !== 'my');
 $('dice').onclick = () => { av = PARTS.map(p => Math.floor(Math.random() * p.names.length)); drawMe(); beep([500, 800]); };
 const EMOJI = ['😂','😮','😎','😭','🔥'];
@@ -449,6 +467,11 @@ socket.on('lobby', d => {
   paint();
   isHost = d.host === socket.id;
   $('code').textContent = d.code;
+  if (window.QRCode && qrCode !== d.code) {
+    $('qr').replaceChildren();
+    new QRCode($('qr'), { text: `${location.origin}${location.pathname}?soba=${d.code}`, width: 160, height: 160 });
+    qrCode = d.code;
+  }
   $('count').textContent = `Играчи: ${d.players.length}/${d.max || 10}`;
   [...$('max').children].forEach((b, i) => { b.classList.toggle('on', i + 1 === (d.max || 10)); b.disabled = i + 1 < d.players.length; });
   list($('players'), d.players.map(p => [p.av, p.name, d.teams ? ['t' + p.team, TEAMS[p.team]] : null]));
@@ -473,7 +496,8 @@ socket.on('question', q => {
   $('text').textContent = q.text;
   $('pic').innerHTML = drawPic(q.pic);
   $('oops').textContent = '';
-  if (q.n === 1 && !q.resume) dead = false;
+  if (q.n === 1 && !q.resume) { dead = false; wrong = []; }
+  current = q;
   if (q.resume) dead = !!q.out;
   $('info').textContent = '';
   $('info').className = '';
@@ -506,6 +530,7 @@ socket.on('reveal', d => {
   [...$('options').children].forEach((c, i) => { c.disabled = true; if (i === d.correct) c.classList.add('right'); else if (c.classList.contains('mine')) c.classList.add('wrong'); });
   $('info').textContent = d.gain > 0 ? `🎉 Точно! +${d.gain}` : d.gain < 0 ? `💥 Погрешно! −${-d.gain}` : '⏰ Не одговори: 0';
   $('info').className = d.gain > 0 ? 'good' : d.gain < 0 ? 'bad' : '';
+  if (d.gain <= 0 && !dead && current) wrong.push([current, current.options[d.correct]]);
   dead = !!d.out;
   if (dead) $('info').textContent = '💀 Испадна!';
   powers(true);
@@ -523,7 +548,16 @@ socket.on('end', b => {
     const alive = b.filter(p => !p.out).map(p => p.name);
     $('winner').textContent = alive.length ? '🏆 Преживеа: ' + alive.join(', ') : '💀 Никој не преживеа';
   }
-  list($('final'), b.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.score}`]));
+  list($('final'), b.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.score}`, p.badges?.length ? ['badge', p.badges.join(' · ')] : null]));
+  $('review').classList.toggle('hidden', !wrong.length);
+  $('review').open = false;
+  $('review').firstElementChild.textContent = `📖 Преглед на грешките (${wrong.length})`;
+  $('review').lastElementChild.replaceChildren(...wrong.map(([q, right]) => {
+    const p = document.createElement('p');
+    p.innerHTML = drawPic(q.pic);
+    p.append(q.text, Object.assign(document.createElement('b'), { textContent: `✅ ${right}` }));
+    return p;
+  }));
   confetti();
   $('podium').replaceChildren(...[1, 0, 2].filter(i => b[i]).map(i => {
     const d = document.createElement('div');
