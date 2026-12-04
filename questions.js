@@ -377,9 +377,28 @@ const DATA = {
 Кој е римскиот број за 10?|X|V|L|C`
 };
 const mix = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-module.exports = Object.entries(DATA).flatMap(([cat, text]) => text.trim().split('\n').map(line => {
+const LIST = Object.entries(DATA).flatMap(([cat, text]) => text.trim().split('\n').map(line => {
   const [q, ...a] = line.split('|');
   const right = a[0];
   mix(a);
   return [q, a, a.indexOf(right), cat];
 }));
+
+// прашања со слики: ['v'/'h' ленти, 'x' нордиски крст, 'p' плус, 'o' круг, 'a' животно]
+const FL = {
+  'Франција': ['v','#0055a4','#fff','#ef4135'], 'Италија': ['v','#009246','#fff','#ce2b37'], 'Белгија': ['v','#111','#fdda24','#ef3340'],
+  'Ирска': ['v','#169b62','#fff','#ff883e'], 'Романија': ['v','#002b7f','#fcd116','#ce1126'], 'Нигерија': ['v','#008751','#fff','#008751'],
+  'Германија': ['h','#111','#d00','#ffce00'], 'Австрија': ['h','#c8102e','#fff','#c8102e'], 'Унгарија': ['h','#ce2939','#fff','#477050'],
+  'Холандија': ['h','#ae1c28','#fff','#21468b'], 'Бугарија': ['h','#fff','#00966e','#d62612'], 'Русија': ['h','#fff','#0039a6','#d52b1e'],
+  'Украина': ['h','#0057b7','#ffd700'], 'Полска': ['h','#fff','#dc143c'], 'Естонија': ['h','#0072ce','#111','#fff'], 'Литванија': ['h','#fdb913','#006a44','#c1272d'],
+  'Шведска': ['x','#006aa7','#fecc00'], 'Данска': ['x','#c8102e','#fff'], 'Финска': ['x','#fff','#003580'],
+  'Швајцарија': ['p','#d52b1e','#fff'], 'Јапонија': ['o','#fff','#bc002d']
+};
+const ZH = { 0:'Маче', 1:'Куче', 3:'Панда', 4:'Зајче', 5:'Жапче', 6:'Лисиче', 7:'Прасе', 8:'Лавче', 9:'Тигарче', 10:'Мајмунче', 11:'Пингвинче', 12:'Коала', 13:'Пиле', 14:'Слонче', 16:'Кравче', 18:'Еднорог', 19:'Бувче' };
+const picture = (text, right, names, pic) => {
+  const a = mix([right, ...mix(names.filter(n => n !== right)).slice(0, 3)]);
+  LIST.push([text, a, a.indexOf(right), 'Слики', pic]);
+};
+Object.entries(FL).forEach(([n, pic]) => picture('На која земја е ова знаме?', n, Object.keys(FL), pic));
+Object.entries(ZH).forEach(([i, n]) => picture('Кое животно е ова?', n, Object.values(ZH), ['a', Number(i)]));
+module.exports = LIST;
