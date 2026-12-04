@@ -123,6 +123,12 @@ summary{cursor:pointer;padding:12px;border:1px solid var(--line);border-radius:1
 #help summary{list-style:none;width:44px;height:44px;margin:0;padding:0;display:grid;place-items:center;background:var(--glass);font-size:20px}
 #help summary::-webkit-details-marker{display:none}
 #help .rules{width:min(300px,calc(100vw - 16px));margin:6px 0;padding:14px;background:var(--glass);border:1px solid var(--line);border-radius:10px;color:var(--text);box-shadow:0 10px 30px #000a}
+textarea{width:100%;font:500 14px Manrope,system-ui,sans-serif;padding:12px;border-radius:10px;background:var(--ink);color:var(--text);border:1px solid var(--line)}
+textarea.hidden{display:none}
+#oops,#modeinfo{color:var(--soft);font-size:14px}#oops:empty,#modeinfo:empty{display:none}
+#gamemode{background:transparent;border:1px solid #e11d48;color:var(--text)}
+body.elim .noelim,body.elim #double{display:none!important}
+#pic svg{width:150px;max-width:100%}#pic .flag{width:240px;border-radius:8px;border:2px solid var(--line)}
 </style>
 </head>
 <body>
@@ -135,6 +141,8 @@ summary{cursor:pointer;padding:12px;border:1px solid var(--line);border-radius:1
 <p id="net" class="hidden">📡 Врската прекина, се поврзувам повторно…</p>
 <section id="home">
   <p id="online"></p>
+  <button id="gamemode" type="button"></button>
+  <p id="modeinfo"></p>
   <div id="me"></div>
   <div id="maker"></div>
   <button id="dice" type="button">🎲 Случаен лик</button>
@@ -152,17 +160,20 @@ summary{cursor:pointer;padding:12px;border:1px solid var(--line);border-radius:1
   <ul id="players"></ul>
   <button id="swap" type="button" class="hidden">🔁 Смени тим</button>
   <div id="settings" class="hidden">
-    <label>🤝 Тимски режим <input id="teams" type="checkbox"></label>
+    <label class="noelim">🤝 Тимски режим <input id="teams" type="checkbox"></label>
     <div id="maxbox"><p>👥 Колку играчи во собата?</p><div id="max"></div></div>
     <label>📚 Тема <select id="cat"><option value="">Сите</option></select></label>
-    <label>🔁 Рунди <select id="rounds"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
+    <label class="noelim">🔁 Рунди <select id="rounds"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
     <label>⏱️ Секунди по прашање <select id="time"><option>10</option><option selected>15</option><option>20</option><option>30</option></select></label>
   </div>
+  <textarea id="custom" class="hidden" rows="6" placeholder="Едно прашање по ред, точниот одговор прв:&#10;Кој има роденден денес?|Ана|Марко|Ива|Петар"></textarea>
+  <p id="oops"></p>
   <button id="start" class="hidden">Почни ја играта</button>
   <p id="wait">Чекаме домаќинот да почне…</p>
 </section>
 <section id="game" class="hidden">
   <p id="num"></p><div id="secs"></div><div id="bar"></div>
+  <div id="pic"></div>
   <h2 id="text"></h2>
   <div id="options"></div>
   <div id="powers">
@@ -365,7 +376,9 @@ function powers(locked) { ['half', 'double'].forEach(t => { $(t).disabled = lock
   });
 });
 for (let n = 1; n <= 10; n++) $('max').append(Object.assign(document.createElement('button'), { type: 'button', textContent: n, onclick: () => socket.emit('max', n) }));
-['Македонија','Географија','Историја','Наука','Спорт','Култура','Математика','Животни','Технологија','Храна','Филм и музика','Општо знаење'].forEach(c => $('cat').add(new Option(c, c)));
+['Македонија','Географија','Историја','Наука','Спорт','Култура','Математика','Животни','Технологија','Храна','Филм и музика','Општо знаење','Слики'].forEach(c => $('cat').add(new Option(c, c)));
+$('cat').add(new Option('✍️ Мој квиз', 'my'));
+$('cat').onchange = () => $('custom').classList.toggle('hidden', $('cat').value !== 'my');
 $('dice').onclick = () => { av = PARTS.map(p => Math.floor(Math.random() * p.names.length)); drawMe(); beep([500, 800]); };
 const EMOJI = ['😂','😮','😎','😭','🔥'];
 EMOJI.forEach((e, i) => $('reacts').append(Object.assign(document.createElement('button'), { type: 'button', textContent: e, onclick: () => socket.emit('react', i) })));
@@ -397,13 +410,43 @@ function totals(b) {
   if (t[0] === null || t[1] === null) return TEAMS[t[0] === null ? 1 : 0];
   return t[0] === t[1] ? 'Нерешено' : TEAMS[t[0] > t[1] ? 0 : 1];
 }
-$('join').onclick = () => enter({ name: $('name').value, code: $('room').value, avatar: av, token });
+let elim = false, dead = false;
+function paint() {
+  document.body.classList.toggle('elim', elim);
+  document.querySelector('h1').textContent = elim ? '⚔️ Елиминација' : '⚡ Брз квиз';
+  $('gamemode').textContent = elim ? '⚡ Врати се на Брз квиз' : '⚔️ Нова игра: Елиминација';
+  $('modeinfo').textContent = elim ? 'Еден погрешен одговор и испаѓаш. Последниот победува.' : '';
+}
+$('gamemode').onclick = () => { elim = !elim; paint(); };
+elim = new URLSearchParams(location.search).get('igra') === 'eliminacija';
+paint();
+try { $('custom').value = localStorage.getItem('mojkviz') || ''; } catch {}
+$('custom').oninput = () => { $('oops').textContent = ''; try { localStorage.setItem('mojkviz', $('custom').value); } catch {} };
+socket.on('oops', t => $('oops').textContent = t);
+function drawPic(p) {
+  if (!p) return '';
+  const [type, ...c] = p;
+  if (type === 'a') return avatarSVG([c[0], 0, 0]);
+  const r = (x, y, w, h, f) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"/>`;
+  let s = '';
+  if (type === 'v' || type === 'h') s = c.map((f, i) => type === 'v' ? r(i * 90 / c.length, 0, 90 / c.length, 60, f) : r(0, i * 60 / c.length, 90, 60 / c.length, f)).join('');
+  else {
+    s = r(0, 0, 90, 60, c[0]);
+    if (type === 'x') s += r(25, 0, 10, 60, c[1]) + r(0, 25, 90, 10, c[1]);
+    if (type === 'p') s += r(39, 12, 12, 36, c[1]) + r(27, 24, 36, 12, c[1]);
+    if (type === 'o') s += `<circle cx="45" cy="30" r="18" fill="${c[1]}"/>`;
+  }
+  return `<svg class="flag" viewBox="0 0 90 60" aria-label="слика">${s}</svg>`;
+}
+$('join').onclick = () => enter({ elim, name: $('name').value, code: $('room').value, avatar: av, token });
 $('leave').onclick = () => { socket.emit('leave'); remember(null); location.reload(); };
 socket.on('connect', () => { if (me) enter(me); });
 socket.on('online', n => $('online').textContent = `🟢 Онлајн сега: ${n}`);
-$('start').onclick = $('again').onclick = () => socket.emit('start', { rounds: Number($('rounds').value), secs: Number($('time').value), cat: $('cat').value });
+$('start').onclick = $('again').onclick = () => socket.emit('start', { rounds: Number($('rounds').value), secs: Number($('time').value), cat: $('cat').value, custom: $('custom').value });
 
 socket.on('lobby', d => {
+  elim = !!d.elim;
+  paint();
   isHost = d.host === socket.id;
   $('code').textContent = d.code;
   $('count').textContent = `Играчи: ${d.players.length}/${d.max || 10}`;
@@ -424,10 +467,14 @@ socket.on('react', d => {
 });
 socket.on('question', q => {
   show('game');
-  $('num').textContent = `Прашање ${q.n}/${q.total} · ${q.cat}`;
+  $('num').textContent = elim ? `Рунда ${q.n} · ${q.cat}` : `Прашање ${q.n}/${q.total} · ${q.cat}`;
   if (q.gold) { $('num').textContent += ' · 🌟 ЗЛАТНА РУНДА x2'; beep([523, 784, 1047]); }
   $('game').classList.toggle('gold', !!q.gold);
   $('text').textContent = q.text;
+  $('pic').innerHTML = drawPic(q.pic);
+  $('oops').textContent = '';
+  if (q.n === 1 && !q.resume) dead = false;
+  if (q.resume) dead = !!q.out;
   $('info').textContent = '';
   $('info').className = '';
   if (q.n === 1 && !q.resume) used = {};
@@ -448,23 +495,34 @@ socket.on('question', q => {
     };
     return b;
   }));
+  if (dead) {
+    powers(true);
+    [...$('options').children].forEach(c => c.disabled = true);
+    $('info').textContent = '💀 Испадна. Гледај кој ќе победи!';
+  }
   $('bar').animate([{ width: '100%' }, { width: '0%' }], { duration: q.time, fill: 'forwards' });
 });
 socket.on('reveal', d => {
   [...$('options').children].forEach((c, i) => { c.disabled = true; if (i === d.correct) c.classList.add('right'); else if (c.classList.contains('mine')) c.classList.add('wrong'); });
   $('info').textContent = d.gain > 0 ? `🎉 Точно! +${d.gain}` : d.gain < 0 ? `💥 Погрешно! −${-d.gain}` : '⏰ Не одговори: 0';
   $('info').className = d.gain > 0 ? 'good' : d.gain < 0 ? 'bad' : '';
+  dead = !!d.out;
+  if (dead) $('info').textContent = '💀 Испадна!';
   powers(true);
   clearInterval(tick);
   beep(d.gain > 0 ? [660, 990] : [220, 160]);
   totals(d.board);
-  list($('score'), d.board.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.score}${p.streak >= 2 ? ' 🔥' + p.streak : ''}`, p.last < 0 ? ['bad', '❌ Погреши'] : p.last > 0 ? ['good', `✅ +${p.last}`] : ['', '⏰ Не одговори']]));
+  list($('score'), d.board.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.score}${p.streak >= 2 ? ' 🔥' + p.streak : ''}`, p.out ? ['bad', '💀 Испадна'] : p.last < 0 ? ['bad', '❌ Погреши'] : p.last > 0 ? ['good', `✅ +${p.last}`] : ['', '⏰ Не одговори']]));
 });
 socket.on('end', b => {
   show('end');
   const top = b.filter(p => p.score === b[0].score).map(p => p.name);
   const best = totals(b);
   $('winner').textContent = '🏆 ' + (best || top.join(', '));
+  if (elim) {
+    const alive = b.filter(p => !p.out).map(p => p.name);
+    $('winner').textContent = alive.length ? '🏆 Преживеа: ' + alive.join(', ') : '💀 Никој не преживеа';
+  }
   list($('final'), b.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.score}`]));
   confetti();
   $('podium').replaceChildren(...[1, 0, 2].filter(i => b[i]).map(i => {
