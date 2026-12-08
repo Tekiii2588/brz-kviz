@@ -147,6 +147,26 @@ body::before{background:radial-gradient(60% 45% at 10% 0,#4f46e559,transparent 7
 body::after{background:linear-gradient(#ffffff0b 1px,transparent 1px) 0 0/44px 44px,linear-gradient(90deg,#ffffff0b 1px,transparent 1px) 0 0/44px 44px;-webkit-mask:radial-gradient(ellipse at 50% 0,#000,transparent 80%);mask:radial-gradient(ellipse at 50% 0,#000,transparent 80%)}
 body.elim::before{filter:hue-rotate(110deg)}
 section{background:#111a2ecc;border-color:#ffffff17;backdrop-filter:blur(14px);box-shadow:0 24px 60px #0008,inset 0 1px #ffffff12}
+/* почетно мени */
+h1{font-size:34px;letter-spacing:-1px;margin:28px auto 6px;background:linear-gradient(90deg,#fff,#a5b4fc 60%,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent}
+h1 span{display:inline-block;-webkit-text-fill-color:initial;animation:bolt 2.4s ease-in-out infinite}
+@keyframes bolt{50%{transform:scale(1.2) rotate(-8deg);filter:drop-shadow(0 0 14px #facc15)}}
+#tag{display:none;color:var(--soft);margin:0 0 18px;font-size:15px}
+main:has(#home:not(.hidden)) #tag{display:block}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:14px}
+.chips span{font-size:13px;font-weight:700;padding:7px 12px;border-radius:99px;background:#ffffff0f;border:1px solid #ffffff1a;color:var(--soft)}
+.chips #online:empty{display:none}
+#streak{margin:0 0 14px;font-size:14px;font-weight:700;color:#fbbf24}
+#home{padding:22px 18px}
+#me svg{width:150px;height:150px;border-radius:50%;background:radial-gradient(circle,#6366f155,transparent 70%);padding:6px}
+#maker{display:grid;gap:4px;margin:6px 0 4px}
+.pick{background:#ffffff08;border:1px solid #ffffff12;border-radius:14px;padding:2px 6px;margin:0}
+.pick span{font-size:14px;font-weight:700}
+.pick button{width:40px;height:36px;margin:2px 0;font-size:18px;border:0;background:#ffffff10}
+#dice{background:none;border:0;color:var(--soft);font-size:14px;margin:2px 0 14px}
+#home input{padding:15px;font-size:17px}
+#join{margin-top:10px;padding:17px;font-size:18px;font-weight:800;background:linear-gradient(135deg,#6366f1,#8b5cf6);box-shadow:0 12px 28px #6366f166}
+#gamemode{width:auto;margin:0 auto 8px;padding:7px 14px;font-size:13px;border-radius:99px;border-color:#ffffff22}
 </style>
 </head>
 <body>
@@ -155,10 +175,11 @@ section{background:#111a2ecc;border-color:#ffffff17;backdrop-filter:blur(14px);b
 <div id="flies" aria-hidden="true"></div>
 <div class="leaves left" aria-hidden="true"></div><div class="leaves right" aria-hidden="true"></div>
 <details id="help"><summary aria-label="Правила и бодови" title="Правила и бодови">⚙️</summary><p class="rules">🥇 Прв точен +10, потоа +8, +6, +5<br>💥 Погрешен −5<br>🔥 3 точни по ред: +3 бонус<br>🍌 🥥 Секоја моќ еднаш по игра<br>🌟 Последна рунда: x2<br>👥 Тимски режим: победува тимот со повисок просек</p></details>
-<h1>⚡ Брз квиз</h1>
+<h1><span>⚡</span> Брз квиз</h1>
+<p id="tag">Квиз во живо со другарите. Побрз си, повеќе бодови!</p>
 <p id="net" class="hidden">📡 Врската прекина, се поврзувам повторно…</p>
 <section id="home">
-  <p id="online"></p>
+  <div class="chips"><span id="online"></span><span>🎯 490+ прашања</span><span>👥 до 10 играчи</span><span>🆓 Бесплатно</span></div>
   <p id="streak"></p>
   <button id="gamemode" type="button"></button>
   <p id="modeinfo"></p>
@@ -168,7 +189,7 @@ section{background:#111a2ecc;border-color:#ffffff17;backdrop-filter:blur(14px);b
   
   <input id="name" maxlength="16" placeholder="Твоето име">
   <input id="room" maxlength="4" inputmode="numeric" placeholder="Код на соба (празно = нова соба)">
-  <button id="join">Влези</button>
+  <button id="join">▶ Влези во играта</button>
   <p id="error"></p>
 </section>
 <section id="lobby" class="hidden">
@@ -183,6 +204,7 @@ section{background:#111a2ecc;border-color:#ffffff17;backdrop-filter:blur(14px);b
   <div id="settings" class="hidden">
     <label class="noelim">🤝 Тимски режим <input id="teams" type="checkbox"></label>
     <div id="maxbox"><p>👥 Колку играчи во собата?</p><div id="max"></div></div>
+    <label>🎚️ Тежина <select id="diff"><option value="">Сите</option><option value="easy">Лесно</option><option value="hard">Тешко</option></select></label>
     <label>📚 Тема <select id="cat"><option value="">Сите</option></select></label>
     <label class="noelim">🔁 Рунди <select id="rounds"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
     <label>⏱️ Секунди по прашање <select id="time"><option>10</option><option selected>15</option><option>20</option><option>30</option></select></label>
@@ -400,7 +422,7 @@ function powers(locked) { ['half', 'double'].forEach(t => { $(t).disabled = lock
   });
 });
 for (let n = 1; n <= 10; n++) $('max').append(Object.assign(document.createElement('button'), { type: 'button', textContent: n, onclick: () => socket.emit('max', n) }));
-['Македонија','Географија','Историја','Наука','Спорт','Култура','Математика','Животни','Технологија','Храна','Филм и музика','Музика и Евровизија','Зборови и пословици','Возачка дозвола','Општо знаење','Слики'].forEach(c => $('cat').add(new Option(c, c)));
+['Македонија','Географија','Историја','Наука','Спорт','Култура','Математика','Животни','Технологија','Храна','Филм и музика','Музика и Евровизија','Зборови и пословици','Возачка дозвола','Фудбал','Кујна и традиција','Видео игри','Познати личности','Општо знаење','Слики'].forEach(c => $('cat').add(new Option(c, c)));
 $('cat').add(new Option('✍️ Мој квиз', 'my'));
 $('cat').add(new Option('📅 Дневен предизвик', 'day'), 1);
 $('bot').onclick = () => socket.emit('bot');
@@ -489,7 +511,7 @@ const loadTop = () => socket.emit('top', rows => {
 });
 $('top').ontoggle = () => $('top').open && loadTop();
 socket.on('online', n => $('online').textContent = `🟢 Онлајн сега: ${n}`);
-$('start').onclick = $('again').onclick = () => socket.emit('start', { rounds: Number($('rounds').value), secs: Number($('time').value), cat: $('cat').value, custom: $('custom').value });
+$('start').onclick = $('again').onclick = () => socket.emit('start', { rounds: Number($('rounds').value), secs: Number($('time').value), cat: $('cat').value, diff: $('diff').value, custom: $('custom').value });
 
 socket.on('lobby', d => {
   elim = !!d.elim;
