@@ -102,12 +102,19 @@ const parse = t => String(t || '').slice(0, 20000).split('\n')
   .map(([q, ...a]) => { const m = shuffle(a); return [q, m, m.indexOf(a[0]), 'Мој квиз']; });
 
 // ранг-листа на сите времиња (во датотека; Render ја брише при ново поставување)
-const FILE = path.join(process.env.DATA_DIR || __dirname, 'top.json');
+// со UPSTASH_REDIS_REST_URL и UPSTASH_REDIS_REST_TOKEN листата е трајна; без нив е во датотека
+const FILE = path.join(process.env.DATA_DIR || __dirname, 'top.json'), UP = process.env.UPSTASH_REDIS_REST_URL;
+const redis = cmd => fetch(UP, { method: 'POST', headers: { Authorization: 'Bearer ' + process.env.UPSTASH_REDIS_REST_TOKEN }, body: JSON.stringify(cmd) }).then(r => r.json());
 let TOP = {}, dirty = false;
-try { TOP = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch {}
-const save = () => { if (dirty) { dirty = false; try { fs.writeFileSync(FILE, JSON.stringify(TOP)); } catch {} } };
+if (UP) redis(['GET', 'top']).then(r => { if (r.result) TOP = { ...JSON.parse(r.result), ...TOP }; }).catch(e => console.log('Upstash:', e.message));
+else try { TOP = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch {}
+const save = async () => {
+  if (!dirty) return;
+  dirty = false;
+  try { UP ? await redis(['SET', 'top', JSON.stringify(TOP)]) : fs.writeFileSync(FILE, JSON.stringify(TOP)); } catch { dirty = true; }
+};
 setInterval(save, 30000);
-['SIGTERM', 'SIGINT'].forEach(s => process.on(s, () => { save(); process.exit(); }));
+['SIGTERM', 'SIGINT'].forEach(s => process.on(s, () => Promise.race([save(), new Promise(r => setTimeout(r, 3000))]).then(() => process.exit())));
 const topList = () => Object.values(TOP).sort((a, b) => b.pts - a.pts).slice(0, 10);
 function record(r, list) {
   const humans = list.filter(p => !p.bot);
@@ -227,6 +234,8 @@ io.on('connection', socket => {
     const rounds = ROUNDS.includes(opts?.rounds) ? opts.rounds : 10;
     room.time = SECONDS.includes(opts?.secs) ? opts.secs * 1000 : TIME;
     let pool = opts?.cat === 'my' ? parse(opts.custom) : ALL.filter(q => q[3] === opts?.cat);
+    const diff = { easy: false, hard: true }[opts?.diff];
+    if (diff !== undefined && opts?.cat !== 'my') { const f = (pool.length ? pool : ALL).filter(q => q[5] === diff); if (f.length >= 5) pool = f; else socket.emit('oops', 'Нема доволно прашања со таа тежина во темата, па играме сите.'); }
     const day = opts?.cat === 'day';
     room.cat = opts?.cat; room.day = day;
     if (!pool.length) {
