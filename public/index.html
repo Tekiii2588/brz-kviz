@@ -140,6 +140,13 @@ body.elim .noelim,body.elim #double{display:none!important}
 #review p{border-top:1px solid var(--line);padding-top:10px}
 #review b{display:block}
 #review .flag{display:block;width:90px;margin-bottom:6px}
+/* позадина */
+body{background:#070b16;isolation:auto}
+body::before,body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none}
+body::before{background:radial-gradient(60% 45% at 10% 0,#4f46e559,transparent 70%),radial-gradient(55% 45% at 100% 35%,#0ea5e92e,transparent 70%),radial-gradient(70% 45% at 30% 105%,#7c3aed33,transparent 70%)}
+body::after{background:linear-gradient(#ffffff0b 1px,transparent 1px) 0 0/44px 44px,linear-gradient(90deg,#ffffff0b 1px,transparent 1px) 0 0/44px 44px;-webkit-mask:radial-gradient(ellipse at 50% 0,#000,transparent 80%);mask:radial-gradient(ellipse at 50% 0,#000,transparent 80%)}
+body.elim::before{filter:hue-rotate(110deg)}
+section{background:#111a2ecc;border-color:#ffffff17;backdrop-filter:blur(14px);box-shadow:0 24px 60px #0008,inset 0 1px #ffffff12}
 </style>
 </head>
 <body>
@@ -152,6 +159,7 @@ body.elim .noelim,body.elim #double{display:none!important}
 <p id="net" class="hidden">📡 Врската прекина, се поврзувам повторно…</p>
 <section id="home">
   <p id="online"></p>
+  <p id="streak"></p>
   <button id="gamemode" type="button"></button>
   <p id="modeinfo"></p>
   <div id="me"></div>
@@ -202,6 +210,7 @@ body.elim .noelim,body.elim #double{display:none!important}
   <p class="totals"></p>
   <div id="podium"></div>
   <ol id="final"></ol>
+  <details id="top"><summary>🏆 Топ играчи на сите времиња</summary><ol></ol><p></p></details>
   <details id="review"><summary></summary><div></div></details>
   <button id="again" class="hidden">Играј повторно</button>
 </section>
@@ -391,7 +400,7 @@ function powers(locked) { ['half', 'double'].forEach(t => { $(t).disabled = lock
   });
 });
 for (let n = 1; n <= 10; n++) $('max').append(Object.assign(document.createElement('button'), { type: 'button', textContent: n, onclick: () => socket.emit('max', n) }));
-['Македонија','Географија','Историја','Наука','Спорт','Култура','Математика','Животни','Технологија','Храна','Филм и музика','Општо знаење','Слики'].forEach(c => $('cat').add(new Option(c, c)));
+['Македонија','Географија','Историја','Наука','Спорт','Култура','Математика','Животни','Технологија','Храна','Филм и музика','Музика и Евровизија','Зборови и пословици','Возачка дозвола','Општо знаење','Слики'].forEach(c => $('cat').add(new Option(c, c)));
 $('cat').add(new Option('✍️ Мој квиз', 'my'));
 $('cat').add(new Option('📅 Дневен предизвик', 'day'), 1);
 $('bot').onclick = () => socket.emit('bot');
@@ -459,6 +468,26 @@ function drawPic(p) {
 $('join').onclick = () => enter({ elim, name: $('name').value, code: $('room').value, avatar: av, token });
 $('leave').onclick = () => { socket.emit('leave'); remember(null); location.reload(); };
 socket.on('connect', () => { if (me) enter(me); });
+// дневна серија (се чува во прелистувачот)
+const today = () => new Date().toLocaleDateString('sv');
+const streak = () => { try { return JSON.parse(localStorage.streak || '{}'); } catch { return {}; } };
+function showStreak() {
+  const s = streak(), live = s.last === today() || s.last === new Date(Date.now() - 864e5).toLocaleDateString('sv');
+  $('streak').textContent = !live || !s.n ? '📅 Играј го дневниот предизвик и започни серија!' : `🔥 Дневна серија: ${s.n} ${s.n === 1 ? 'ден' : 'дена'}${s.last === today() ? ' ✅' : ' · играј денес за да не ја изгубиш!'}`;
+}
+showStreak();
+socket.on('day', () => {
+  const s = streak(), y = new Date(Date.now() - 864e5).toLocaleDateString('sv');
+  if (s.last === today()) return;
+  try { localStorage.streak = JSON.stringify({ last: today(), n: s.last === y ? (s.n || 0) + 1 : 1 }); } catch {}
+  showStreak(); $('winner').textContent += ` · 🔥 Серија: ${streak().n}`;
+});
+// ранг-листа
+const loadTop = () => socket.emit('top', rows => {
+  list($('top').querySelector('ol'), rows.map((p, i) => [p.av, `${medal(i)} ${p.name}: ${p.pts}`, ['', `${p.wins} 🏆`]]));
+  $('top').querySelector('p').textContent = rows.length ? 'Бодови од игри со барем 2 вистински играчи.' : 'Уште нема играчи. Биди прв!';
+});
+$('top').ontoggle = () => $('top').open && loadTop();
 socket.on('online', n => $('online').textContent = `🟢 Онлајн сега: ${n}`);
 $('start').onclick = $('again').onclick = () => socket.emit('start', { rounds: Number($('rounds').value), secs: Number($('time').value), cat: $('cat').value, custom: $('custom').value });
 
@@ -558,7 +587,7 @@ socket.on('end', b => {
     p.append(q.text, Object.assign(document.createElement('b'), { textContent: `✅ ${right}` }));
     return p;
   }));
-  confetti();
+  confetti(); $('top').open = false;
   $('podium').replaceChildren(...[1, 0, 2].filter(i => b[i]).map(i => {
     const d = document.createElement('div');
     d.className = 'place p' + i;
