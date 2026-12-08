@@ -2,6 +2,7 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
+const fs = require('fs');
 const ALL = require('./questions');
 
 const app = express();
@@ -55,7 +56,7 @@ function answer(r, p, choice) {
 const fresh = p => Object.assign(p, { score: 0, streak: 0, used: {}, out: false, right: 0, asked: 0, ms: 0, top: 0, low: false, badges: [] });
 
 function ask(r) {
-  if (r.i >= r.qs.length) { award([...r.players.values()]); r.state = 'lobby'; io.to(r.code).emit('end', board(r)); return; }
+  if (r.i >= r.qs.length) { award([...r.players.values()]); record(r, [...r.players.values()]); r.state = 'lobby'; io.to(r.code).emit('end', board(r)); if (r.day) io.to(r.code).emit('day'); return; }
   r.state = 'question';
   r.start = Date.now();
   r.rank = 0;
@@ -99,6 +100,27 @@ const parse = t => String(t || '').slice(0, 20000).split('\n')
   .map(l => l.split('|').map(x => x.trim().slice(0, 150)))
   .filter(a => a.length === 5 && a.every(Boolean) && new Set(a.slice(1)).size === 4).slice(0, 50)
   .map(([q, ...a]) => { const m = shuffle(a); return [q, m, m.indexOf(a[0]), 'Мој квиз']; });
+
+// ранг-листа на сите времиња (во датотека; Render ја брише при ново поставување)
+const FILE = path.join(process.env.DATA_DIR || __dirname, 'top.json');
+let TOP = {}, dirty = false;
+try { TOP = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch {}
+const save = () => { if (dirty) { dirty = false; try { fs.writeFileSync(FILE, JSON.stringify(TOP)); } catch {} } };
+setInterval(save, 30000);
+['SIGTERM', 'SIGINT'].forEach(s => process.on(s, () => { save(); process.exit(); }));
+const topList = () => Object.values(TOP).sort((a, b) => b.pts - a.pts).slice(0, 10);
+function record(r, list) {
+  const humans = list.filter(p => !p.bot);
+  if (humans.length < 2 || r.elim || r.cat === 'my') return; // без бодови од самоиграње или свој квиз
+  const win = Math.max(...humans.map(p => p.score));
+  humans.forEach(p => {
+    const t = TOP[p.name.toLowerCase()] ||= { name: p.name, pts: 0, wins: 0, games: 0 };
+    Object.assign(t, { name: p.name, av: p.av });
+    t.pts += Math.max(0, p.score); t.games++; if (p.score === win && win > 0) t.wins++;
+  });
+  Object.entries(TOP).sort((a, b) => b[1].pts - a[1].pts).slice(300).forEach(([k]) => delete TOP[k]);
+  dirty = true;
+}
 
 const stats = () => {
   const all = [...rooms.values()];
@@ -190,6 +212,8 @@ io.on('connection', socket => {
     lobby(room);
   });
 
+  socket.on('top', reply => typeof reply === 'function' && reply(topList().map(({ name, av, pts, wins }) => ({ name, av, pts, wins }))));
+
   socket.on('bot', () => {
     if (!room || room.host !== socket.id || room.state !== 'lobby' || room.players.size >= room.max) return;
     const name = ['🤖 Марко', '🤖 Ана', '🤖 Иво', '🤖 Лена', '🤖 Боби'].find(n => ![...room.players.values()].some(p => p.name === n));
@@ -204,6 +228,7 @@ io.on('connection', socket => {
     room.time = SECONDS.includes(opts?.secs) ? opts.secs * 1000 : TIME;
     let pool = opts?.cat === 'my' ? parse(opts.custom) : ALL.filter(q => q[3] === opts?.cat);
     const day = opts?.cat === 'day';
+    room.cat = opts?.cat; room.day = day;
     if (!pool.length) {
       if (opts?.cat === 'my') return socket.emit('oops', 'Нема ниту едно исправно прашање во твојот квиз.');
       pool = ALL;
